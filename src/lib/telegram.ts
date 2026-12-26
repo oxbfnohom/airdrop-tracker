@@ -2,6 +2,7 @@ const TOKEN = process.env.TELEGRAM_BOT_TOKEN || "";
 const CHAT_ID = process.env.TELEGRAM_CHAT_ID || "";
 
 export function telegramConfigured(): boolean {
+  if (process.env.DISABLE_TELEGRAM === "1") return false;
   return Boolean(TOKEN && CHAT_ID);
 }
 
@@ -207,7 +208,9 @@ export async function registerBotCommands(): Promise<void> {
       body: JSON.stringify({
         commands: [
           { command: "garapan", description: "cek garapan yang belum dikerjakan + info TGE" },
-          { command: "saran", description: "saran airdrop terbaru + link garapan & pesan TG" },
+          { command: "saran", description: "saran airdrop terbaru dari 3 grup sumber" },
+          { command: "sync", description: "scan ulang 3 grup & gabungkan task ke garapan" },
+          { command: "grup", description: "cek 3 grup Telegram sumber yang terkunci" },
           { command: "tge", description: "radar TGE 30 hari ke depan" },
           { command: "help", description: "daftar command" },
         ],

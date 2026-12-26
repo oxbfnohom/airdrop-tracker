@@ -2,6 +2,8 @@ import { schedule } from "node-cron";
 import db from "./db";
 import { bumpGlobalStreak, runOnchainCheck, sendCheckinReminder, sendDailyDigest, updateProgressCard } from "./tracker";
 import { pollNews, backfillPendingProjects, cleanupOldData } from "./news";
+import { syncProjectFromArchive } from "./taskSync";
+import { invalidateTierIntelCache } from "./tierScore";
 import { backupDb } from "./backup";
 import { sendMessage, telegramConfigured } from "./telegram";
 import { startBotPolling } from "./bot";
@@ -45,6 +47,30 @@ export function startScheduler() {
 
   // jaring pengaman periodik: project aktif yang masih kosong (daily doang) di-retry tiap 15 menit
   schedule("*/15 * * * *", () => void safe("backfill", () => Promise.resolve(backfillPendingProjects(15 * 60 * 1000))), { timezone: tz });
+
+  // sinkron misi otomatis dari 3 grup ke SEMUA garapan baru & lama tiap jam (menit 20, yield per project agar event loop tidak nge-block)
+  schedule(
+    "20 * * * *",
+    () =>
+      void safe("auto_sync_missions", async () => {
+        const projects = db
+          .prepare("SELECT id FROM projects WHERE status = 'active' ORDER BY id ASC")
+          .all() as Array<{ id: number }>;
+        let tasksAdded = 0;
+        let newsAdded = 0;
+        for (const p of projects) {
+          const r = syncProjectFromArchive(p.id, { pruneWrongNews: false, pruneWrongTasks: false });
+          tasksAdded += r.tasksAdded.length;
+          newsAdded += r.newsAdded;
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        }
+        if (tasksAdded || newsAdded) {
+          invalidateTierIntelCache();
+          console.log(`[auto-sync] +${tasksAdded} misi baru, +${newsAdded} berita tergabung dari 3 grup`);
+        }
+      }),
+    { timezone: tz },
+  );
 
   // morning digest 07:00
   schedule("0 7 * * *", () => void safe("digest", sendDailyDigest), { timezone: tz });
@@ -101,7 +127,8 @@ export function startScheduler() {
   // cold DB backup 04:30 daily (DB = semua data + session userbot)
   schedule("30 4 * * *", () => void safe("backup", () => Promise.resolve(backupDb())), { timezone: tz });
 
-  // retensi 6 bulan: berita/peluang/arsip lama dihapus tiap hari (setelah backup)
+  // retensi + auto-dedupe otomatis: arsip TG 1 tahun (365 hari), berita & peluang 4 bulan (120 hari), tanpa mobile & tanpa dobel
+  schedule("15 * * * *", () => void safe("retensi", () => Promise.resolve(cleanupOldData())), { timezone: tz });
   schedule("35 4 * * *", () => void safe("retensi", () => Promise.resolve(cleanupOldData())), { timezone: tz });
   void safe("retensi", () => Promise.resolve(cleanupOldData())); // jalan sekali pas boot juga
 

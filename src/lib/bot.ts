@@ -1,5 +1,9 @@
 import db from "./db";
 import { actOnOpportunity } from "./adoptOpp";
+import { pollNews } from "./news";
+import { syncAllProjectsFromArchive } from "./taskSync";
+import { ALLOWED_TG_GROUPS, ALLOWED_TG_SQL_IN } from "./tgSources";
+import { CATEGORY_BY_KEY, type Category } from "./types";
 import {
   answerCallbackQuery,
   deleteMessage,
@@ -20,10 +24,36 @@ const HELP = [
   "🤖 <b>COMMAND TRACKER</b>",
   "",
   "/garapan — cek garapan lo yang belum dikerjakan hari ini + info TGE",
-  "/saran — saran airdrop terbaru: tier, jenis, link garapan + link pesan TG",
+  "/saran — saran airdrop terbaru dari 3 grup sumber",
+  "/sync — scan ulang 3 grup Telegram & gabungkan task ke semua garapan",
+  "/grup — cek 3 grup Telegram sumber yang terkunci",
   "/tge — radar TGE/listing 30 hari ke depan",
   "/help — daftar command ini",
 ].join("\n");
+
+/** Status 3 grup Telegram yang dikunci sebagai sumber resmi tracker. */
+function buildGrupText(): string {
+  const counts = new Map<string, number>();
+  for (const r of db
+    .prepare(
+      `SELECT lower(chat) AS chat, COUNT(*) AS cnt FROM tg_messages
+       WHERE lower(chat) IN (${ALLOWED_TG_SQL_IN})
+       GROUP BY lower(chat)`,
+    )
+    .all() as Array<{ chat: string; cnt: number }>) {
+    counts.set(r.chat, r.cnt);
+  }
+  const lines = ALLOWED_TG_GROUPS.map(
+    (g, i) => `${i + 1}. <b>${escCmd(g.label)}</b> (<code>@${g.username}</code>) — ${counts.get(g.username) ?? 0} pesan`,
+  );
+  return [
+    "🔒 <b>SUMBER GRUP TELEGRAM TERKUNCI (3 GRUP)</b>",
+    "",
+    ...lines,
+    "",
+    "<i>Chat pribadi, bot lain, &amp; grup selain 3 di atas otomatis diblokir.</i>",
+  ].join("\n");
+}
 
 /** Radar TGE dari HP — semua event yang ke-track (bukan cuma project sendiri). */
 function buildTgeText(): string {
@@ -36,7 +66,7 @@ function buildTgeText(): string {
     )
     .all() as Array<{ name: string; tge_date: string; note: string; link: string; project_id: number | null }>;
   if (rows.length === 0) {
-    return "Gak ada TGE yang ke-track 30 hari ke depan.\nMuncul otomatis dari berita & grup finder.";
+    return "Gak ada TGE yang ke-track 30 hari ke depan.\nMuncul otomatis dari 3 grup finder.";
   }
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -55,9 +85,31 @@ async function handleCommand(raw: string, chatId: number): Promise<void> {
     .toLowerCase()
     .replace(/^\//, "")
     .split(/[@\s]/)[0];
+
+  if (cmd === "sync") {
+    await sendToChat(chatId, "🔄 <b>Sinkronisasi 3 grup Telegram…</b>\n<i>Tarik pesan terbaru &amp; gabungkan task ke semua garapan.</i>");
+    const pollInserted = await pollNews().catch(() => 0);
+    const synced = syncAllProjectsFromArchive({ pruneWrongNews: true });
+    const totalTasks = synced.reduce((n, s) => n + s.tasksAdded.length, 0);
+    const totalNews = synced.reduce((n, s) => n + s.newsAdded, 0) + pollInserted;
+    const updatedList = synced
+      .filter((s) => s.tasksAdded.length > 0)
+      .map((s) => `• <b>${escCmd(s.name)}</b> (+${s.tasksAdded.length} task)`);
+    const summary = [
+      "✅ <b>SINKRONISASI SELESAI</b>",
+      `Sumber: <b>3 grup terkunci</b>`,
+      `• +${totalNews} update berita/peluang`,
+      `• +${totalTasks} task baru tergabung`,
+      ...(updatedList.length > 0 ? ["", ...updatedList] : ["", "<i>Semua task garapan udah up-to-date.</i>"]),
+    ].join("\n");
+    await sendToChat(chatId, summary);
+    return;
+  }
+
   let reply: string;
   if (cmd === "garapan") reply = buildGarapanPendingText();
   else if (cmd === "saran") reply = buildSaranText();
+  else if (cmd === "grup") reply = buildGrupText();
   else if (cmd === "tge") reply = buildTgeText();
   else if (cmd === "help" || cmd === "start") reply = HELP;
   else reply = `Command <code>${escCmd(cmd)}</code> gak dikenal.\n\n${HELP}`;
@@ -67,7 +119,7 @@ async function handleCommand(raw: string, chatId: number): Promise<void> {
 /**
  * Tombol Garap/Lewati di notifikasi Peluang.
  * Format data: "opp:garap:<id>" / "opp:lewat:<id>" — id = peluang di database.
- * Garap → jadi project di web + pesan di-edit jadi konfirmasi.
+ * Garap → jadi project di kategori yang tepat + langsung gabungkan task dari 3 grup!
  * Lewati → kartu hilang dari web + pesan Telegram kehapus.
  */
 async function handleOppCallback(data: string, cbId: string, messageId: number | undefined): Promise<void> {
@@ -77,11 +129,10 @@ async function handleOppCallback(data: string, cbId: string, messageId: number |
   const action = verb === "garap" ? "adopt" : verb === "lewat" ? "dismiss" : null;
   if (!action) return void answerCallbackQuery(cbId, "Tombol gak dikenal.");
 
-  const r = await actOnOpportunity(id, action).catch(() => ({ ok: false, status: 500 }));
+  const r = await actOnOpportunity(id, action).catch(() => ({ ok: false, status: 500, category: undefined, tasksAdded: undefined }));
   if (!r.ok) return void answerCallbackQuery(cbId, "Gagal — cek di web.");
 
   if (action === "dismiss") {
-    // lewati = bersih total: pesan TG kehapus, kartu web udah otomatis ilang
     if (messageId) await deleteMessage(messageId);
     await answerCallbackQuery(cbId, "Dilewati — kartunya dihapus.");
     return;
@@ -90,11 +141,17 @@ async function handleOppCallback(data: string, cbId: string, messageId: number |
   const name = (
     db.prepare("SELECT name FROM opportunities WHERE id = ?").get(id) as { name: string } | undefined
   )?.name;
-  await answerCallbackQuery(cbId, "Masuk garapan ✓");
+  const catLabel = r.category ? (CATEGORY_BY_KEY[r.category as Category]?.label ?? r.category) : "Garapan";
+  const taskLines =
+    r.tasksAdded && r.tasksAdded.length > 0
+      ? `\n\n<blockquote>${r.tasksAdded.slice(0, 5).map((t) => `• ${escCmd(t)}`).join("\n")}</blockquote>`
+      : "\n<i>tercatat di web, auto di-riset &amp; sinkron 3 grup.</i>";
+
+  await answerCallbackQuery(cbId, `Masuk ${catLabel} ✓`);
   if (messageId) {
     await editMessageText(
       messageId,
-      `✅ <b>masuk garapan</b>${name ? ` — <b>${escCmd(name)}</b>` : ""}\n<i>tercatat di web, auto di-riset.</i>`,
+      `✅ <b>masuk garapan (${escCmd(catLabel)})</b>${name ? ` — <b>${escCmd(name)}</b>` : ""}${taskLines}`,
     );
   }
 }
@@ -117,7 +174,7 @@ export function startBotPolling(): void {
     | undefined;
   let offset = Number(stored?.value ?? 0) || 0;
 
-  console.log("[bot] command polling started (/garapan, /saran, /tge, /help + tombol peluang)");
+  console.log("[bot] command polling started (/garapan, /saran, /sync, /grup, /tge, /help + tombol peluang)");
   void deleteWebhook(); // kalau webhook kepasang, getUpdates 409 selamanya
   void registerBotCommands();
 
@@ -125,7 +182,6 @@ export function startBotPolling(): void {
     while (true) {
       const updates = await getUpdates(offset, 25);
       if (updates === null) {
-        // error serius (mis. webhook kepasang) — jangan spam, tarik napas dulu
         await new Promise((r) => setTimeout(r, 10_000));
         continue;
       }

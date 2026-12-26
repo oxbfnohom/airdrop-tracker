@@ -3,8 +3,8 @@
  * - halaman (navigate): network-first, fallback ke cache terakhir
  * - /api/**: SELALU network — data harus fresh, gak pernah di-cache
  */
-const CACHE = "tracker-shell-v1";
-const SHELL = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"];
+const CACHE = "tracker-shell-v2";
+const SHELL = ["/", "/manifest.webmanifest", "/icon-192.png?v=2", "/icon-512.png?v=2", "/icon-maskable-512.png?v=2"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(

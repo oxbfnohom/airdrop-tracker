@@ -1,6 +1,7 @@
 import { TelegramClient } from "teleproto";
 import { StringSession } from "teleproto/sessions";
 import db from "./db";
+import { ALLOWED_TG_SQL_IN, canonicalTgGroupLabel, isAllowedTgChat, normalizeTgUsername } from "./tgSources";
 
 /**
  * Telegram userbot: reads chats the logged-in account has joined
@@ -16,6 +17,7 @@ const API_ID = Number(process.env.TG_API_ID ?? 0);
 const API_HASH = process.env.TG_API_HASH ?? "";
 
 export function userbotConfigured(): boolean {
+  if (process.env.DISABLE_TELEGRAM === "1") return false;
   return Boolean(API_ID && API_HASH);
 }
 
@@ -82,8 +84,12 @@ export async function archiveJoinedChats(
     const dialogs = await client.getDialogs({ limit: 200 });
     for (const d of dialogs) {
       const entity = d.entity as ChatEntity;
-      const username = entity?.username;
-      if (!username) continue;
+      // Tolak keras chat pribadi (User/Bot) dan grup/channel selain 3 grup yang diizinkan
+      if (entity?.className === "User") continue;
+      const rawUsername = entity?.username;
+      if (!isAllowedTgChat(rawUsername)) continue;
+      const username = normalizeTgUsername(rawUsername);
+      const groupTitle = canonicalTgGroupLabel(username);
 
       try {
         const msgs = await client.getMessages(d.entity, { limit: limitPerChat });
@@ -103,7 +109,7 @@ export async function archiveJoinedChats(
           const replies = raw.replies?.replies ?? 0;
           messages.push({
             chat: username,
-            chatTitle: entity?.title ?? username,
+            chatTitle: groupTitle,
             id: m.id,
             text,
             date: m.date ? new Date(m.date * 1000) : new Date(),
@@ -122,9 +128,9 @@ export async function archiveJoinedChats(
       "INSERT INTO tg_messages (chat, chat_title, text, link, date, reactions, replies) VALUES (?,?,?,?,?,?,?) " +
         "ON CONFLICT(link) DO UPDATE SET reactions = excluded.reactions, replies = excluded.replies",
     );
-    // keep 6 bulan doang — sama persis dengan window retensi. Lebih lama cuma
-    // buang kerjaan: job retensi tiap hari ngehapus pesan >180 hari.
-    const cutoff = Date.now() - 180 * 24 * 3600 * 1000;
+    // Arsip Telegram disimpan 1 tahun (365 hari) sebagai bahan riset/backfill 3 grup.
+    // Peluang & Berita otomatis kedaluwarsa setelah 3 bulan (90 hari) di pipeline retensi.
+    const cutoff = Date.now() - 365 * 24 * 3600 * 1000;
     let n = 0;
     const tx = db.transaction((msgs: TgMessage[]) => {
       for (const m of msgs) {
@@ -142,7 +148,8 @@ export async function archiveJoinedChats(
       }
     });
     tx(messages);
-    db.prepare("DELETE FROM tg_messages WHERE date IS NULL OR date < datetime('now', '-180 days')").run();
+    db.prepare(`DELETE FROM tg_messages WHERE lower(chat) NOT IN (${ALLOWED_TG_SQL_IN})`).run();
+    db.prepare("DELETE FROM tg_messages WHERE date IS NULL OR date < datetime('now', '-365 days')").run();
     if (n > 0) console.log(`[tg-archive] +${n} messages (${messages.length} scanned)`);
     return { messages, sessionLost: false };
   } finally {
@@ -162,7 +169,7 @@ export async function deepArchiveChats(limitPerChat = 2000): Promise<number> {
  * (cuma pesan foto yang belum ke-OCR).
  */
 export async function downloadPhoto(chat: string, messageId: number): Promise<string | null> {
-  if (!userbotConfigured()) return null;
+  if (!userbotConfigured() || !isAllowedTgChat(chat)) return null;
   let client: TelegramClient | null = null;
   try {
     const made = await makeClient();

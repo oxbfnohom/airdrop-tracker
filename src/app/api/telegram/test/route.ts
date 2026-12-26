@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
 import { sendMessage, telegramConfigured } from "@/lib/telegram";
 import { buildGarapanPendingText, buildSaranText, sendCheckinReminder, sendDailyDigest } from "@/lib/tracker";
+import { requireAdminOrNotFound } from "@/lib/workspaceAuth";
 
 /** POST /api/telegram/test?kind=plain|digest|checkin|garapan|saran — kirim pesan test/preview ke chat lo. */
 export async function POST(req: Request) {
+  const denied = await requireAdminOrNotFound();
+  if (denied) return denied;
   if (!telegramConfigured()) {
     return NextResponse.json({ error: "TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID belum diisi di .env" }, { status: 400 });
   }

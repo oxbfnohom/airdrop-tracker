@@ -3,6 +3,7 @@ import { TelegramClient } from "teleproto";
 import { StringSession } from "teleproto/sessions";
 import db from "@/lib/db";
 import { userbotConfigured, saveSession } from "@/lib/tgUser";
+import { requireAdminOrNotFound } from "@/lib/workspaceAuth";
 
 // In-memory pending login (single-user app). The interactive client.start() flow
 // pauses at phoneCode/password callbacks; HTTP requests resolve them.
@@ -89,6 +90,8 @@ function errText(p?: PendingLogin | null): string {
 
 /** step 1 {phone} -> code sent. step 2 {phone, code} -> verify (maybe 2FA). step 2b {phone, password} -> 2FA. */
 export async function POST(req: Request) {
+  const denied = await requireAdminOrNotFound();
+  if (denied) return denied;
   if (!userbotConfigured()) {
     return NextResponse.json(
       { error: "Isi TG_API_ID dan TG_API_HASH di .env.local dulu (dari my.telegram.org/apps)" },
@@ -174,6 +177,8 @@ export async function POST(req: Request) {
 
 /** Check login status. */
 export async function GET() {
+  const denied = await requireAdminOrNotFound();
+  if (denied) return denied;
   const row = db.prepare("SELECT value FROM settings WHERE key = 'tg_user_session'").get() as
     | { value: string }
     | undefined;

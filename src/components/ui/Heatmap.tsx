@@ -1,3 +1,7 @@
+"use client";
+
+import WarmTooltip from "../reactbits/WarmTooltip";
+
 /** Heatmap aktivitas ala GitHub — kotak nyala kalau hari itu ada task ter-log (data: activeDays). */
 const DAY_MS = 86_400_000;
 
@@ -22,13 +26,30 @@ export default function Heatmap({ days, weeks = 12, cell = 10 }: { days: string[
           {Array.from({ length: 7 }, (_, r) => {
             const date = w * 7 + r < cols.length ? cols[w * 7 + r] : null;
             const lit = date !== null && set.has(date);
-            return (
+            const square = (
               <span
-                key={r}
-                title={date ? `${date}${lit ? " (aktif)" : ""}` : undefined}
-              className={`size-1.5 shrink-0 rounded-[3px] ${lit ? "bg-accent" : date ? "bg-surface-2" : "bg-transparent"}`}
+                className={`block shrink-0 rounded-[2px] transition-transform duration-150 ${
+                  lit
+                    ? "bg-done hover:scale-125"
+                    : date
+                      ? "bg-surface-2 hover:bg-surface-3"
+                      : "bg-transparent"
+                }`}
                 style={{ width: cell, height: cell }}
               />
+            );
+            if (!date) return <span key={r}>{square}</span>;
+            return (
+              <WarmTooltip
+                key={r}
+                content={
+                  <span className="font-mono text-[10.5px]">
+                    {date} {lit ? <span className="text-done-fg">· aktif ✓</span> : <span className="text-faint">· kosong</span>}
+                  </span>
+                }
+              >
+                {square}
+              </WarmTooltip>
             );
           })}
         </div>

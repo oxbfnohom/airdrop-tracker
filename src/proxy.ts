@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC = ["/login", "/api/login", "/api/health"];
+const PUBLIC_EXACT = ["/login", "/api/login", "/api/health"];
+const PUBLIC_PREFIX = ["/api/auth/", "/api/tg/webhook/"];
 
 async function expectedToken(): Promise<string> {
   const pin = process.env.APP_PIN ?? "";
@@ -12,10 +13,12 @@ async function expectedToken(): Promise<string> {
 
 export default async function proxy(req: NextRequest) {
   const pin = process.env.APP_PIN;
-  if (!pin) return NextResponse.next(); // auth disabled (local dev)
+  if (!pin) return NextResponse.next(); // auth disabled (local / public workspace mode)
 
   const { pathname } = req.nextUrl;
-  if (PUBLIC.some((p) => pathname === p)) return NextResponse.next();
+  if (PUBLIC_EXACT.some((p) => pathname === p) || PUBLIC_PREFIX.some((p) => pathname.startsWith(p))) {
+    return NextResponse.next();
+  }
 
   // external cron (VPS crontab) may call /api/cron/* with a bearer token
   const cronToken = process.env.CRON_TOKEN;
@@ -34,5 +37,5 @@ export default async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon\\.ico|icon\\.svg|icon-192\\.png|icon-512\\.png|icon-maskable-512\\.png|manifest\\.webmanifest|sw\\.js).*)"],
 };

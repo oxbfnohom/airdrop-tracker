@@ -1,4 +1,5 @@
 import type { Category, Platform } from "./types";
+import { classifyUrlHint } from "./classify";
 
 /** Patterns for known quest platforms — link shape tells us platform + project handle. */
 const PLATFORM_PATTERNS: Array<{
@@ -6,19 +7,15 @@ const PLATFORM_PATTERNS: Array<{
   re: RegExp;
   nameFrom?: (m: RegExpMatchArray) => string | null;
 }> = [
-  { platform: "galxe", re: /(?:galxe\.com|galaxy\.eco)\/([A-Za-z0-9_-]+)/, nameFrom: (m) => m[1] },
+  { platform: "galxe", re: /(?:galxe\.com|galaxy\.eco)\/(?:quest\/)?([A-Za-z0-9_-]+)/, nameFrom: (m) => m[1] },
   { platform: "zealy", re: /(?:zealy\.io|crew3\.xyz)\/c\/([A-Za-z0-9_-]+)/, nameFrom: (m) => m[1] },
   { platform: "layer3", re: /layer3\.xyz\/([A-Za-z0-9_-]+)/, nameFrom: (m) => m[1] },
   { platform: "questn", re: /questn\.com\/([A-Za-z0-9_-]+)/, nameFrom: (m) => m[1] },
 ];
 
-const TESTNET_HINTS = [
-  "testnet", "devnet", "sepolia", "holesky", "amoy", "faucet",
-  "points", "incentivized", "campaign",
-];
-
 /** Subdomain utilitas — jadi nama project kalau nempel di depan (app.elysium.xyz → elysium). */
-export const COMMON_HOST_PREFIX = /^(app|testnet|dev|devnet|portal|quest|dashboard|docs|www|play|airdrop|earn)$/;
+export const COMMON_HOST_PREFIX =
+  /^(app|testnet|dev|devnet|portal|quest|dashboard|docs|www|play|airdrop|earn|waitlist|whitelist|join|apply|train|checker|points?|genesis|origin|interstellar|fanpass|fanszn|claim|trade|beta|alpha|early)$/;
 /** Kata aksi/fitur — nyaris selalu subdomain fitur (swap.x.io), bukan nama ekosistemnya. */
 const ACTION_HOST_LABEL = /^(swap|exchange|farm|stake|bridge|vote|mint|launch)$/;
 
@@ -65,8 +62,7 @@ export function parseLink(rawUrl: string): ParsedLink {
       : root;
   const name = cleanRoot.charAt(0).toUpperCase() + cleanRoot.slice(1);
 
-  const lowerAll = (host + " " + path).toLowerCase();
-  const category: Category = TESTNET_HINTS.some((h) => lowerAll.includes(h)) ? "testnet" : "other";
+  const category: Category = classifyUrlHint(withProto);
 
   return { url: withProto, platform: category === "testnet" ? "testnet" : "direct", name, category, chains: [] };
 }

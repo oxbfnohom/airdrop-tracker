@@ -1,6 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useRef, useState } from "react";
+import { AnimatePresence } from "framer-motion";
+import SwipeToast from "../reactbits/SwipeToast";
 
 type Tone = "info" | "done" | "warn" | "danger";
 interface Toast {
@@ -16,47 +18,42 @@ export function useToast() {
   return useContext(ToastCtx);
 }
 
-const TONE_STYLE: Record<Tone, string> = {
-  info: "border-accent/40 text-text",
-  done: "border-done/40 text-done",
-  warn: "border-warn/40 text-warn",
-  danger: "border-danger/40 text-danger",
-};
-const TONE_DOT: Record<Tone, string> = {
-  info: "bg-accent",
-  done: "bg-done",
-  warn: "bg-warn",
-  danger: "bg-danger",
+const TONE_COLOR: Record<Tone, string> = {
+  info: "var(--accent)",
+  done: "var(--done)",
+  warn: "var(--warn)",
+  danger: "var(--danger)",
 };
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const seq = useRef(0);
 
+  const dismiss = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((x) => x.id !== id));
+  }, []);
+
   const push = useCallback((msg: string, tone: Tone = "info") => {
     const id = ++seq.current;
-    setToasts((t) => [...t.slice(-3), { id, msg, tone }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3400);
+    setToasts((prev) => [...prev.slice(-2), { id, msg, tone }]);
   }, []);
 
   return (
     <ToastCtx.Provider value={push}>
       {children}
-      {/* fixed di bawah, di atas bottom nav mobile (pb-safe disisain lewat bottom-16) */}
-      <div
-        className="pointer-events-none fixed inset-x-0 bottom-16 z-50 flex flex-col items-center gap-1.5 px-4 max-md:bottom-20"
-        role="status"
-        aria-live="polite"
-      >
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            className={`animate-toast pointer-events-auto flex w-full max-w-md items-center gap-2.5 rounded-full border bg-surface-2/95 px-4 py-2.5 text-[13px] shadow-lg ${TONE_STYLE[t.tone]}`}
-          >
-            <span className={`size-1.5 shrink-0 rounded-full ${TONE_DOT[t.tone]}`} />
-            <span className="text-text">{t.msg}</span>
-          </div>
-        ))}
+      {/* fixed di bawah kanan desktop / tengah mobile, di atas bottom nav */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-16 z-50 flex flex-col items-center gap-2 px-4 md:inset-x-auto md:right-6 md:bottom-6 md:items-end max-md:bottom-20">
+        <AnimatePresence mode="popLayout">
+          {toasts.map((t) => (
+            <SwipeToast
+              key={t.id}
+              title={t.msg}
+              accentColor={TONE_COLOR[t.tone]}
+              duration={3500}
+              onDismiss={() => dismiss(t.id)}
+            />
+          ))}
+        </AnimatePresence>
       </div>
     </ToastCtx.Provider>
   );

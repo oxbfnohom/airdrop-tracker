@@ -4,6 +4,26 @@ import { sendAndGetIdButtons, sendMessage, telegramConfigured } from "./telegram
 import { enrichProject, fetchPageContext, llmConfigured } from "./enrich";
 import { llmChat, parseChatJson } from "./llm";
 import { userbotConfigured, archiveJoinedChats, deepArchiveChats, downloadPhoto, type TgMessage } from "./tgUser";
+import { classifyOpportunity } from "./classify";
+import { ALLOWED_TG_SQL_IN, canonicalTgGroupLabel, isAllowedTgChat } from "./tgSources";
+import {
+  buildStrictHints,
+  extractDeterministicTasks,
+  GENERIC_HOSTS,
+  isClosedOrNoAirdrop,
+  isDuplicateNewsItem,
+  isMultiProjectDigest,
+  isTgPostPermalink,
+  mergeProjectTasks,
+  normalizeTaskUrl,
+  PAAS_ROOTS,
+  pickBestProjectUrl,
+  RECAP_REGEX,
+  strictMatchesProject,
+  syncProjectFromArchive,
+  type StrictHints,
+} from "./taskSync";
+import { computeCompositeTier, detectInstantMoney, invalidateTierIntelCache, scanTg3GroupIntel } from "./tierScore";
 import type { Enrichment } from "./types";
 
 const KEYWORDS: Array<[string, RegExp]> = [
@@ -95,7 +115,7 @@ async function fetchTelegramChannel(channel: string): Promise<NewsItemInput[]> {
 
 /** Cheap keyword gate before spending an LLM call on a group message. */
 const OPPO_GATE =
-  /airdrop|testnet|quest|galxe|zealy|layer3|points?|faucet|farming|incentive|campaign|early ?access|whitelist|mainnet|tge|presale|interaction|task/i;
+  /airdrop|testnet|quest|galxe|zealy|layer3|points?|faucet|farming|incentive|campaign|early ?access|whitelist|waitlist|free ?mint|mint|eligib|claim|register|reward|badge|nft|giveaway|raffle|snapshot|mainnet|tge|presale|interaction|task|submit|uid|beta|alpha|node|retro/i;
 
 interface OpportunityVerdict {
   opportunity: boolean;
@@ -118,35 +138,23 @@ function cleanTitle(text: string): string {
     .trim();
 }
 
-/** Pesan ringkasan harian grup (daily recap) — daftar isi, bukan berita; gak boleh masuk feed project. */
-const RECAP_GATE = /daily\s+recap|rekap(\s|harian)|ringkasan\s+(hari|harian)|recap\s+-/i;
+/** Pesan ringkasan harian/digest grup (daily recap / Mint Today) — bukan berita/peluang tunggal. */
+const RECAP_GATE = RECAP_REGEX;
 
 function firstUrl(text: string): string {
-  return (
-    text.match(/https?:\/\/[^\s<>"')\]]+/)?.[0]?.replace(/[.,)]+$/, "") ?? ""
-  );
+  return pickBestProjectUrl(text);
 }
 
-const QUEST_TYPES = ["testnet", "mainnet", "quest", "node", "nft", "waitlist", "social", "bot", "other"] as const;
+const QUEST_TYPES = ["testnet", "mainnet", "retro", "quest", "node", "nft", "waitlist", "social", "bot", "other"] as const;
 
 function validQuestType(v: unknown): string | null {
   const t = String(v ?? "").toLowerCase().trim();
   return (QUEST_TYPES as readonly string[]).includes(t) ? t : null;
 }
 
-/** Jenis garapan dari teks pesan — fallback kalau LLM gak balikin quest_type. */
+/** Jenis garapan dari teks pesan — delegate ke single-source classifier. */
 export function guessQuestType(text: string): string {
-  const t = text.toLowerCase();
-  if (/\bnode|\bvalidator\b/.test(t)) return "node";
-  if (/testnet|devnet/.test(t)) return "testnet";
-  if (/mainnet/.test(t)) return "mainnet";
-  // WL/mint NFT banyak bertebaran — cek sebelum quest/waitlist biar "whitelist mission" gak nyasar
-  if (/\bnft\b|freemint|\bwl\b|whitelist|\bmint\b|opensea|collection|reveal/.test(t)) return "nft";
-  if (/galxe|zealy|layer3|crew3|questn|\bquest\b|\bmission\b|weekly task|season \d|week \d/.test(t)) return "quest";
-  if (/waitlist|\bform\b|registrasi|\bdaftar\b|\bregister\b|sign.?up/.test(t)) return "waitlist";
-  if (/telegram (mining )?bot|\bminer\b|tap.?to.?earn/.test(t)) return "bot";
-  if (/follow|retweet|\brt\b|socials|\bkyc\b|connect.{0,20}(account|x\b|telegram|tg\b)|\blike\b|\bcomment\b/.test(t)) return "social";
-  return "other";
+  return classifyOpportunity({ body: text });
 }
 
 async function llmEvaluateOpportunity(m: TgMessage): Promise<OpportunityVerdict | null> {
@@ -187,9 +195,17 @@ async function llmEvaluateOpportunity(m: TgMessage): Promise<OpportunityVerdict 
       return t && t.toLowerCase() !== "unknown" ? t : "";
     };
     // anti-nyasar: URL cuma dipercaya kalau beneran muncul di isi pesannya —
-    // kalau LLM ngasih URL dari ingatannya sendiri, buang
+    // dan utamakan URL project asli dibanding permalink t.me / x.com status / discord channel!
     const rawLink = String(v.link ?? "").trim();
-    const link = (rawLink.startsWith("http") && m.text.includes(rawLink) ? rawLink : "") || firstUrl(m.text);
+    const validLlmLink =
+      rawLink.startsWith("http") &&
+      m.text.includes(rawLink) &&
+      !isTgPostPermalink(rawLink) &&
+      !/https?:\/\/(?:www\.)?(?:x\.com|twitter\.com)\/[^/\s]+\/status\//i.test(rawLink) &&
+      !/https?:\/\/discord\.com\/channels\//i.test(rawLink)
+        ? rawLink
+        : "";
+    const link = pickBestProjectUrl(m.text) || validLlmLink;
     const verdict: OpportunityVerdict = {
       opportunity: true,
       name: String(v.name ?? "").slice(0, 80),
@@ -200,7 +216,13 @@ async function llmEvaluateOpportunity(m: TgMessage): Promise<OpportunityVerdict 
       funding: sig(v.funding),
       tokenomics: sig(v.tokenomics),
       x_followers: sig(v.x_followers),
-      quest_type: validQuestType(v.quest_type) ?? guessQuestType(m.text),
+      quest_type: classifyOpportunity({
+        name: String(v.name ?? "").slice(0, 80),
+        body: m.text,
+        url: link,
+        reasons: String(v.reasons ?? "").slice(0, 300),
+        llmType: validQuestType(v.quest_type),
+      }),
     };
     // tier atas bakal dipush ke TG — klaimnya wajib diverifikasi dulu
     if (verdict.tier === "S" || verdict.tier === "A") {
@@ -227,39 +249,88 @@ async function llmEvaluateOpportunity(m: TgMessage): Promise<OpportunityVerdict 
  * link (bukan dikira-kira LLM), jenis dari keyword, tier selalu B. Pesan tanpa
  * link gak dipajang — tanpa LLM, halaman tujuan adalah bahan mutlak.
  */
-function heuristicVerdict(m: TgMessage): OpportunityVerdict | null {
-  const link = firstUrl(m.text);
-  if (!link || /t\.me\/|telegram\.me\/|x\.com\/|twitter\.com\/|youtu/i.test(link)) return null;
-  let name = "";
+function deriveHeuristicName(link: string, text: string): string {
   try {
-    const host = new URL(link).hostname.replace(/^www\.|^app\.|^portal\.|^testnet\.|^earn\./i, "");
-    const root = (host.split(".").slice(-2, -1)[0] ?? "").toLowerCase();
-    // host yang kepanjangan acak (hash/uuid) gak bisa jadi nama
-    if (root.length >= 3 && /[a-z]/.test(root) && !/^[0-9a-f]{12,}$/.test(root)) {
-      name = root.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+    const u = new URL(link);
+    const host = u.hostname.replace(/^www\./, "").toLowerCase();
+    const parts = host.split(".");
+    const apex = parts.length >= 2 ? parts.slice(-2).join(".") : host;
+    const segs = u.pathname.split("/").filter(Boolean);
+
+    // 1. PaaS (drowzy-apes-story.surge.sh -> "Drowzy Apes Story", BUKAN "Surge"!)
+    if (PAAS_ROOTS.has(apex) && parts.length >= 3) {
+      const sub = parts[0];
+      if (sub.length >= 3 && !GENERIC_WORDS.has(sub) && !/^[0-9a-f]{12,}$/.test(sub)) {
+        return sub.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+      }
+    }
+
+    // 2. GitHub / GitLab repo (github.com/flop-labs/network -> "FLOP", BUKAN "Github"!)
+    if ((host === "github.com" || host === "gitlab.com") && segs.length >= 2) {
+      const orgClean = segs[0]
+        .replace(/-(labs|protocol|network|xyz|hq|org|io|finance|foundation|dev|team)$/i, "")
+        .toLowerCase();
+      if (orgClean.length >= 3 && !GENERIC_WORDS.has(orgClean)) {
+        return orgClean.length <= 4
+          ? orgClean.toUpperCase()
+          : orgClean.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+      }
+    }
+
+    // 3. Superboard quest slug (superboard.xyz/quests/rgbvox-nft-whitelist -> "Rgbvox")
+    if (apex === "superboard.xyz" && segs.length >= 2 && segs[0].toLowerCase() === "quests") {
+      const slug = segs[1].replace(/-(nft-)?(whitelist|wl|quest|campaign|airdrop|testnet|mainnet)$/i, "");
+      if (slug.length >= 3 && !GENERIC_WORDS.has(slug.toLowerCase())) {
+        return slug.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+      }
+    }
+
+    // 4. Direct project domain (BUKAN platform bersama / sosial / hosting!)
+    if (!GENERIC_HOSTS.has(host) && !GENERIC_HOSTS.has(apex) && !PAAS_ROOTS.has(apex)) {
+      const stripped = host.replace(/^(www|app|portal|testnet|devnet|earn|waitlist|whitelist|quest|claim|join|apply|checker)\./i, "");
+      const root = (stripped.split(".").slice(-2, -1)[0] ?? "").toLowerCase();
+      if (root.length >= 3 && /[a-z]/.test(root) && !GENERIC_WORDS.has(root) && !/^[0-9a-f]{12,}$/.test(root)) {
+        return root.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+      }
     }
   } catch {
-    /* link rusak — biar kosong */
+    /* link rusak — jatuh ke fallback teks */
   }
-  if (!name) {
-    // fallback teks: frasa kapital tepat sebelum kata kunci — "Elysium testnet live"
-    const km = m.text.match(
-      /\b([A-Z][A-Za-z0-9]{2,20}(?:\s+[A-Z][A-Za-z0-9]{2,20})?)\s+(?:airdrop|testnet|mainnet|quest|WL\b|whitelist|waitlist|campaign|points?|incentiv)/,
-    );
-    if (km) name = km[1];
+
+  // Fallback teks: frasa kapital tepat sebelum kata kunci — "Elysium testnet live"
+  const km = text.match(
+    /\b([A-Z][A-Za-z0-9]{2,20}(?:\s+[A-Z][A-Za-z0-9]{2,20})?)\s+(?:airdrop|testnet|mainnet|quest|WL\b|whitelist|waitlist|campaign|points?|incentiv)/,
+  );
+  if (km && !GENERIC_WORDS.has(km[1].trim().toLowerCase())) return km[1].trim();
+  return "";
+}
+
+function heuristicVerdict(m: TgMessage): OpportunityVerdict | null {
+  if (!m.text || RECAP_GATE.test(m.text.slice(0, 260)) || isMultiProjectDigest(m.text) || isClosedOrNoAirdrop(m.text)) {
+    return null;
   }
-  if (!name) return null;
+  if (MOBILE_ONLY_RE.test(m.text)) return null;
+  const link = pickBestProjectUrl(m.text);
+  if (!link || MOBILE_ONLY_RE.test(link)) return null;
+  if (!link || /t\.me\/|telegram\.me\/|x\.com\/|twitter\.com\/|youtu|discord\.(?:gg|com)|pay\.u\.shopee|shopee\.co/i.test(link)) return null;
+  const name = deriveHeuristicName(link, m.text)
+    .replace(/^(?:update|new|early|instant|instan|last\s+chance\s+for|now\s+you\s+can\s+redeem)\s+/i, "")
+    .replace(/\s+x$/i, "")
+    .trim();
+  const nameWords = name.toLowerCase().split(/\s+/).filter(Boolean);
+  const allGeneric = nameWords.length === 0 || nameWords.every((w) => GENERIC_WORDS.has(w) || !/[a-z]/.test(w));
+  if (!name || name.length < 3 || /^0x[0-9a-f]{10,}$/i.test(name) || allGeneric) return null;
   return {
     opportunity: true,
     name: name.slice(0, 80),
     link,
     tier: "B",
     effort: "",
-    reasons: "Saran otomatis dari keyword & link grup (tanpa LLM) — riset lu sendiri dulu.",
+    reasons: "Sinyal otomatis dari 3 grup Telegram — skor tier menyesuaikan komentar & kejelasan airdrop.",
     funding: "",
     tokenomics: "",
     x_followers: "",
-    quest_type: guessQuestType(m.text),
+    quest_type: classifyOpportunity({ name: name.slice(0, 80), body: m.text, url: link }),
   };
 }
 
@@ -358,27 +429,90 @@ export function dismissRelatedOpportunities(projectName: string, projectId: numb
 }
 
 function storeOpportunity(m: TgMessage, v: OpportunityVerdict): number | null {
+  if (!m.text || RECAP_GATE.test(m.text.slice(0, 260)) || isMultiProjectDigest(m.text) || isClosedOrNoAirdrop(m.text)) {
+    return null;
+  }
+  if (MOBILE_ONLY_RE.test(m.text) || MOBILE_ONLY_RE.test(v.link ?? "")) return null;
+  const cleanName = (v.name ?? "")
+    .trim()
+    .replace(/^(?:update|new|early|instant|instan)\s+/i, "")
+    .replace(/\s+x$/i, "")
+    .trim();
+  const cWords = cleanName.toLowerCase().split(/\s+/).filter(Boolean);
+  if (
+    !cleanName ||
+    cleanName.length < 3 ||
+    /^0x[0-9a-f]{10,}$/i.test(cleanName) ||
+    cWords.every((w) => GENERIC_WORDS.has(w) || !/[a-z]/.test(w))
+  ) {
+    return null;
+  }
+
   const dup = db.prepare("SELECT 1 FROM opportunities WHERE link = ?").get(m.link);
   if (dup) return null;
-  // one card per project: finder groups repost the same campaign many times,
-  // and an already-farmed project is not a "recommendation" at all
-  const vName = normName(v.name);
-  if (vName.length >= 4) {
-    const newOnes = db.prepare("SELECT name FROM opportunities WHERE status = 'new'").all() as { name: string }[];
-    if (newOnes.some((o) => normName(o.name) === vName)) return null;
-    const active = db.prepare("SELECT name FROM projects WHERE status = 'active'").all() as { name: string }[];
-    if (active.some((p) => sameProjectName(p.name, v.name))) return null;
-    // the user already skipped/deleted this project once — do not re-recommend it
-    const decided = db
-      .prepare("SELECT name FROM opportunities WHERE status != 'new'")
-      .all() as { name: string }[];
-    if (decided.some((o) => sameProjectName(o.name, v.name))) return null;
+
+  const finalUrl = pickBestProjectUrl(m.text) || (v.link && !isTgPostPermalink(v.link) ? v.link : "");
+  const normUrl = normalizeTaskUrl(finalUrl);
+
+  // one card per project (by canonical URL/domain OR name):
+  // finder groups repost the same campaign many times, and already-farmed/decided projects shouldn't resurface
+  const vName = normName(cleanName);
+  const existingOpps = db.prepare("SELECT name, url, status FROM opportunities").all() as {
+    name: string;
+    url: string;
+    status: string;
+  }[];
+  if (normUrl && normUrl.includes(".")) {
+    const isSpecificUrl =
+      normUrl.includes("/") || !GENERIC_HOSTS.has(normUrl);
+    if (isSpecificUrl && existingOpps.some((o) => normalizeTaskUrl(o.url) === normUrl)) {
+      return null;
+    }
   }
+  if (vName.length >= 4) {
+    if (existingOpps.some((o) => o.status === "new" && normName(o.name) === vName)) return null;
+    const active = db.prepare("SELECT name FROM projects WHERE status = 'active'").all() as { name: string }[];
+    if (active.some((p) => sameProjectName(p.name, cleanName))) return null;
+    if (existingOpps.some((o) => o.status !== "new" && sameProjectName(o.name, cleanName))) return null;
+  }
+  const tgStats = scanTg3GroupIntel({ name: cleanName, url: finalUrl });
+  const hasClearAirdrop =
+    Boolean(finalUrl && !isTgPostPermalink(finalUrl) && /^https?:\/\//i.test(finalUrl)) &&
+    /\b(reward|points?|token|eligib|claim|register|task|quest|mint|testnet|mainnet|waitlist|whitelist|faucet|badge|airdrop|submit|invite|referral|xp)\b/i.test(
+      m.text,
+    );
+  const scored = computeCompositeTier({
+    funding: v.funding,
+    tokenomics: v.tokenomics,
+    xFollowers: v.x_followers,
+    hasClearAirdrop,
+    hasInstantMoney: detectInstantMoney(`${cleanName}\n${m.text}`),
+    tgStats,
+    category: v.quest_type,
+    llmTier: v.tier,
+  });
+  const finalFunding = v.funding || scored.signals.funding;
+  const finalX = v.x_followers || scored.signals.xFollowers;
   const info = db
     .prepare(
       "INSERT INTO opportunities (source, title, name, url, body, tier, reasons, effort, link, funding, tokenomics, x_followers, quest_type) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
     )
-    .run(`tg:${m.chat}`, m.text.slice(0, 120), v.name, v.link || firstUrl(m.text), m.text.slice(0, 700), v.quest_type === "nft" ? nftTierCap(combineTier(v.tier, v.name), v.name, v.x_followers) : combineTier(v.tier, v.name), v.reasons, v.effort, m.link, v.funding, v.tokenomics, v.x_followers, v.quest_type);
+    .run(
+      `tg:${m.chat}`,
+      m.text.slice(0, 120),
+      cleanName,
+      finalUrl,
+      m.text.slice(0, 700),
+      scored.tier,
+      v.reasons,
+      v.effort,
+      m.link,
+      finalFunding,
+      v.tokenomics,
+      finalX,
+      v.quest_type,
+    );
+  invalidateTierIntelCache();
   return Number(info.lastInsertRowid);
 }
 
@@ -426,16 +560,7 @@ function buildHints(p: ProjectRow, channel?: string | null): MatchHints {
   };
 }
 
-// host sosial/shortener/platform generik — BUKAN identitas project. Kalau domain
-// hint-nya "t.me" atau "galxe.com", SEMUA pesan yang punya link t.me/galxe apapun
-// bakal nyasar ke project itu (bug: ElyonChain kebacain misi "Titan Exchange").
-const GENERIC_HOSTS = new Set([
-  "t.me", "telegram.me", "telegram.dog", "x.com", "twitter.com", "linktr.ee",
-  "discord.gg", "discord.com", "youtube.com", "youtu.be", "google.com",
-  "docs.google.com", "forms.gle", "bit.ly", "cutt.ly", "github.com", "medium.com",
-  "galxe.com", "zealy.io", "layer3.xyz", "intract.io", "carv.io", "taskon.xyz",
-  "questn.com", "owlto.finance",
-]);
+// (GENERIC_HOSTS diimpor langsung dari ./taskSync sebagai single source of truth)
 // segmen pertama path t.me yang bukan nama chat
 const TG_RESERVED = new Set(["joinchat", "proxy", "share", "addstickers", "iv", "c"]);
 
@@ -647,23 +772,156 @@ function cleanupTgeEvents(): void {
 }
 
 /**
- * Retensi 6 bulan: berita & peluang yang lebih tua dari itu dihapus biar
- * tampilan Garapan/Berita/Peluang selalu segar — jalan tiap hari.
+ * Retensi otomatis:
+ * - Arsip tg_messages (3 grup): disimpan 1 tahun (365 hari)
+ * - Berita & Peluang: otomatis hilang jika lewat 4 bulan (120 hari)
  */
+const MOBILE_ONLY_RE =
+  /\b(play\.google\.com\/store|apps\.apple\.com|testflight\.apple\.com|\.apk\b|download\s+(?:the\s+)?(?:app|apk)\s+(?:on|from)\s+(?:play\s*store|app\s*store|android|ios)|mobile[\s-]+only|android[\s-]+only|ios[\s-]+only|khusus\s+(?:hp|android|ios)|hp\s+doang)\b/i;
+
 export function cleanupOldData(): void {
+  // Pastikan tidak ada sisa pesan/peluang/berita dari luar 3 grup Telegram yang diizinkan
+  const cutLeakTg = db.prepare(`DELETE FROM tg_messages WHERE lower(chat) NOT IN (${ALLOWED_TG_SQL_IN})`).run().changes;
+  const cutOldTg = db.prepare("DELETE FROM tg_messages WHERE date IS NULL OR date < datetime('now', '-365 days')").run().changes;
+  const cutLeakOpp = db
+    .prepare(`DELETE FROM opportunities WHERE lower(replace(source, 'tg:', '')) NOT IN (${ALLOWED_TG_SQL_IN})`)
+    .run().changes;
+  const cutLeakNews = db
+    .prepare(
+      `DELETE FROM news_items WHERE source LIKE 'tg:%' AND lower(source) NOT IN (
+         'tg:airdrop finder', 'tg:bang pateng | airdrop', 'tg:airdrop asc',
+         'tg:airdropfind', 'tg:bangpateng_airdrop', 'tg:airdropasc',
+         'tg:𝗕𝗔𝗡𝗚 𝗣𝗔𝗧𝗘𝗡𝗚 | 𝗔𝗜𝗥𝗗𝗥𝗢𝗣'
+       )`,
+    )
+    .run().changes;
+  // Normalisasi label source di news_items agar seragam
+  db.prepare(`UPDATE news_items SET source = 'tg:Airdrop Finder' WHERE lower(source) IN ('tg:airdropfind', 'tg:airdrop finder')`).run();
+  db.prepare(`UPDATE news_items SET source = 'tg:BANG PATENG | AIRDROP' WHERE source = 'tg:𝗕𝗔𝗡𝗚 𝗣𝗔𝗧𝗘𝗡𝗚 | 𝗔𝗜𝗥𝗗𝗥𝗢𝗣' OR lower(source) IN ('tg:bangpateng_airdrop', 'tg:bang pateng | airdrop')`).run();
+  db.prepare(`UPDATE news_items SET source = 'tg:AIRDROP ASC' WHERE lower(source) IN ('tg:airdropasc', 'tg:airdrop asc')`).run();
   const cutNews = db
-    .prepare("DELETE FROM news_items WHERE day < date('now', 'localtime', '-180 days')")
+    .prepare("DELETE FROM news_items WHERE day < date('now', 'localtime', '-120 days')")
     .run().changes;
   const cutOpps = db
-    .prepare("DELETE FROM opportunities WHERE created_at < datetime('now', '-180 days')")
+    .prepare("DELETE FROM opportunities WHERE created_at < datetime('now', '-120 days')")
     .run().changes;
+  const cutMobile = db
+    .prepare(
+      `DELETE FROM opportunities WHERE
+         lower(url) LIKE '%play.google.com/store%' OR
+         lower(url) LIKE '%apps.apple.com%' OR
+         lower(url) LIKE '%testflight.apple.com%' OR
+         lower(url) LIKE '%.apk%'`,
+    )
+    .run().changes;
+  // Auto-dedupe: opportunities, news_items, dan tasks (pindahkan task_logs agar progres user aman!)
+  const deduped = autoDedupeAll();
   // meteran LLM harian & counter backfill lama — gak usah numpuk selamanya
   const cutSettings = db
     .prepare("DELETE FROM settings WHERE key LIKE 'llm_usage_%' AND key < 'llm_usage_' || date('now', 'localtime', '-30 days')")
     .run().changes;
-  if (cutNews || cutOpps || cutSettings) {
-    console.log(`[retensi] hapus ${cutNews} berita + ${cutOpps} peluang (>6 bulan) + ${cutSettings} settings basi`);
+  if (
+    cutLeakTg ||
+    cutOldTg ||
+    cutLeakOpp ||
+    cutLeakNews ||
+    cutNews ||
+    cutOpps ||
+    cutMobile ||
+    deduped.opps ||
+    deduped.news ||
+    deduped.tasks ||
+    cutSettings
+  ) {
+    console.log(
+      `[retensi] bersihin ${cutLeakTg} msg luar 3 grup + ${cutOldTg} arsip (>1 thn) + ${cutLeakOpp} opp luar 3 grup; hapus ${cutNews} berita + ${cutOpps} peluang (>4 bln) + ${cutMobile} mobile; dedupe ${deduped.opps} opp + ${deduped.news} berita + ${deduped.tasks} task; ${cutSettings} settings basi`,
+    );
   }
+}
+
+/** Deduplikasi otomatis idempoten agar tidak pernah ada dobel peluang, berita, atau misi lintas 3 grup. */
+export function autoDedupeAll(): { opps: number; news: number; tasks: number } {
+  const norm = (s: string) => (s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const normUrl = (u: string) => {
+    try {
+      const x = new URL(u);
+      return x.hostname.replace(/^www\./, "").toLowerCase() + x.pathname.replace(/\/+$/, "").toLowerCase();
+    } catch {
+      return "";
+    }
+  };
+
+  let dupOpps = 0;
+  let dupNews = 0;
+  let dupTasks = 0;
+
+  // 1. Dedupe opportunities (status='new') — simpan yang paling baru (id terbesar) / ber-funding
+  const opps = db
+    .prepare("SELECT id, name, url, funding, x_followers FROM opportunities WHERE status = 'new' ORDER BY id DESC")
+    .all() as Array<{ id: number; name: string; url: string; funding: string; x_followers: string }>;
+  const seenOppName = new Set<string>();
+  const seenOppUrl = new Set<string>();
+  for (const o of opps) {
+    const nk = norm(o.name);
+    const uk = normUrl(o.url);
+    const isSpecificUrl =
+      uk.includes(".") &&
+      !/^(t\.me|x\.com|twitter\.com|opensea\.io|galxe\.com|app\.galxe\.com|taskon\.xyz|web3\.gate\.com\/id\/activity\/detail)$/.test(
+        uk,
+      );
+    if ((nk.length >= 3 && seenOppName.has(nk)) || (isSpecificUrl && seenOppUrl.has(uk))) {
+      db.prepare("DELETE FROM opportunities WHERE id = ?").run(o.id);
+      dupOpps++;
+      continue;
+    }
+    if (nk.length >= 3) seenOppName.add(nk);
+    if (isSpecificUrl) seenOppUrl.add(uk);
+  }
+
+  // 2. Dedupe news_items (per project_id + 48 char prefix judul)
+  const news = db
+    .prepare("SELECT id, project_id, title FROM news_items ORDER BY id ASC")
+    .all() as Array<{ id: number; project_id: number; title: string }>;
+  const seenNews = new Set<string>();
+  for (const n of news) {
+    const k = `${n.project_id}:${norm(n.title).slice(0, 48)}`;
+    if (norm(n.title).length >= 8 && seenNews.has(k)) {
+      db.prepare("DELETE FROM news_items WHERE id = ?").run(n.id);
+      dupNews++;
+      continue;
+    }
+    seenNews.add(k);
+  }
+
+  // 3. Dedupe tasks per project (simpan task tertua & pindahkan task_logs agar ceklis user tetap aman!)
+  const tasks = db
+    .prepare(
+      `SELECT t.id, t.project_id, t.title FROM tasks t
+       JOIN projects p ON p.id = t.project_id
+       WHERE p.status = 'active'
+       ORDER BY t.project_id ASC, t.id ASC`,
+    )
+    .all() as Array<{ id: number; project_id: number; title: string }>;
+  const keptTask = new Map<string, number>();
+  const moveLogs = db.prepare("UPDATE OR IGNORE task_logs SET task_id = ? WHERE task_id = ?");
+  const delLogs = db.prepare("DELETE FROM task_logs WHERE task_id = ?");
+  const delTask = db.prepare("DELETE FROM tasks WHERE id = ?");
+  for (const t of tasks) {
+    const k = `${t.project_id}:${norm(t.title)}`;
+    if (norm(t.title).length < 4) continue;
+    const winnerId = keptTask.get(k);
+    if (winnerId !== undefined) {
+      moveLogs.run(winnerId, t.id);
+      delLogs.run(t.id);
+      delTask.run(t.id);
+      dupTasks++;
+    } else {
+      keptTask.set(k, t.id);
+    }
+  }
+
+  if (dupOpps || dupNews || dupTasks) invalidateTierIntelCache();
+  return { opps: dupOpps, news: dupNews, tasks: dupTasks };
 }
 
 /* ---------------- tier buzz di semua grup ---------------- */
@@ -680,7 +938,10 @@ export function tgBuzzTier(name: string): "S" | "A" | "B" | "C" | null {
   // text || ocr_text: poster garapan (foto tanpa caption) ikut dihitung buzz
   const conds = pats.map(() => "lower(text || ' ' || ocr_text) LIKE ?").join(" OR ");
   const rows = db
-    .prepare(`SELECT text, ocr_text, chat, COALESCE(reactions, 0) reactions, COALESCE(replies, 0) replies FROM tg_messages WHERE ${conds}`)
+    .prepare(
+      `SELECT text, ocr_text, chat, COALESCE(reactions, 0) reactions, COALESCE(replies, 0) replies
+       FROM tg_messages WHERE lower(chat) IN (${ALLOWED_TG_SQL_IN}) AND (${conds})`,
+    )
     .all(...pats) as Array<{ text: string; ocr_text: string; chat: string; reactions: number; replies: number }>;
 
   // word-boundary per token biar "dac" gak nyantol di tengah kata lain
@@ -885,7 +1146,7 @@ async function pollNewsInner(): Promise<number> {
   let inserted = 0;
   const seen = new Set<string>();
 
-  // ---- source A: userbot — archive every joined chat, then process fresh messages ----
+  // ---- source A: userbot — HANYA 3 grup Telegram terkunci (Airdrop Finder, BANG PATENG | AIRDROP, AIRDROP ASC) ----
   if (userbotConfigured()) {
     const { messages, sessionLost } = await archiveJoinedChats(20).catch(() => ({
       messages: [] as TgMessage[],
@@ -897,19 +1158,18 @@ async function pollNewsInner(): Promise<number> {
       if (!alerted) {
         db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('tg_session_alerted', '1')").run();
         void sendMessage(
-          "⚠️ <b>Session Telegram userbot gak valid lagi</b>\nMonitoring grup finder mati.\nLogin ulang di web ASAP biar berita &amp; peluang jalan lagi.",
+          "⚠️ <b>Session Telegram userbot gak valid lagi</b>\nMonitoring 3 grup finder mati.\nLogin ulang di web ASAP biar berita &amp; peluang jalan lagi.",
         );
         console.error("[poll] tg userbot session lost — re-login needed");
       }
     } else {
       db.prepare("DELETE FROM settings WHERE key = 'tg_session_alerted'").run();
     }
-    const hints = projects.map((p) => buildHints(p, tgMap.get(p.id) ?? null));
-    // each message is LLM-evaluated at most ONCE. Without this flag the last-20
-    // per-chat window gets re-evaluated every 5 min forever — the poll never
-    // finishes and the LLM keeps paying for the same old messages.
+    const strictHints = projects.map((p) => buildStrictHints(p));
+    // each message is evaluated at most ONCE.
     const markProcessed = db.prepare("UPDATE tg_messages SET processed = 1 WHERE link = ?");
     for (const m of messages) {
+      if (!isAllowedTgChat(m.chat)) continue;
       if (seen.has(m.link)) continue;
       seen.add(m.link);
       const row = db.prepare("SELECT processed FROM tg_messages WHERE link = ?").get(m.link) as
@@ -925,55 +1185,12 @@ async function pollNewsInner(): Promise<number> {
           continue;
         }
       }
-      await processCommunityMessage(m, projects, hints, projectNames, (n) => (inserted += n));
+      await processCommunityMessage(m, projects, strictHints, projectNames, (n) => (inserted += n));
       markProcessed.run(m.link);
     }
   }
 
-  // ---- source B: public channel web preview per project ----
-  for (const p of projects) {
-    const channel = tgMap.get(p.id) ?? guessChannel(p);
-    if (channel) {
-      const items = await fetchTelegramChannel(channel);
-      for (const item of items) {
-        if (seen.has(item.link)) continue;
-        seen.add(item.link);
-        const text = `${item.title} ${item.body}`;
-        let { category, important } = classify(text);
-        promoteToMainnetIfLive(p.id, category, text, p.name, item.source, item.link);
-        // radar TGE regex — pengumuman resmi channel project, gak butuh LLM
-        if (/\b(tge|listing|snapshot|launch(?:ing| date)?)\b/i.test(text)) {
-          noteTgeFromNews(p.id, p.name, text, item.source, item.link);
-        }
-
-        // official project channel — vet important hits to refine + extract TGE date
-        let summary = "";
-        if (llmConfigured() && important) {
-          const r = await llmClassify(item, projectNames).catch(() => null);
-          if (r) {
-            if (r.category) category = r.category;
-            important = important || Boolean(r.important);
-            summary = String(r.summary ?? "").slice(0, 200);
-            if (r.tge_date && /^\d{4}-\d{2}-\d{2}$/.test(r.tge_date)) {
-              db.prepare("UPDATE projects SET tge_date = ? WHERE id = ? AND (tge_date IS NULL OR tge_date = '')").run(r.tge_date, p.id);
-            }
-          }
-        }
-        const stored = storeItem(item, p.id, category, important);
-        if (stored) inserted++;
-        if (stored && important && telegramConfigured()) {
-          const cm = catMeta(category);
-          await sendMessage(
-            `📣 <b>Update Garapan</b>\n` +
-              `<b>${esc(p.name)}</b> ${cm.icon} ${cm.label}\n` +
-              `via channel resmi\n\n` +
-              `<blockquote>💬 ${esc(summary || item.title)}</blockquote>\n` +
-              `${item.link}`,
-          );
-        }
-      }
-    }
-  }
+  // Telegram data dikunci ketat HANYA dari 3 grup di atas — tidak melakukan scraping channel TG random di luar 3 grup.
 
   // ---- source C: RSS feeds ----
   const feedUrls = (process.env.NEWS_FEEDS || "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -1008,7 +1225,7 @@ async function pollNewsInner(): Promise<number> {
           // the item text actually mentions that project
           if (rp) {
             const cand = projects.find((p) => p.name.toLowerCase() === rp.toLowerCase());
-            if (cand && mentionsProject(text, buildHints(cand))) matched = cand;
+            if (cand && strictMatchesProject(text, buildStrictHints(cand))) matched = cand;
           }
           if (matched && r.tge_date && /^\d{4}-\d{2}-\d{2}$/.test(r.tge_date)) {
             db.prepare("UPDATE projects SET tge_date = ? WHERE id = ? AND (tge_date IS NULL OR tge_date = '')").run(r.tge_date, matched.id);
@@ -1199,41 +1416,43 @@ async function ocrPhoto(chat: string, messageId: number, link: string): Promise<
 async function processCommunityMessage(
   m: TgMessage,
   projects: ProjectRow[],
-  hints: MatchHints[],
+  hints: StrictHints[],
   projectNames: string[],
   onInserted: (n: number) => void,
-) {  const item: NewsItemInput = {
+) {
+  // Kunci mutlak: tolak pesan di luar 3 grup Telegram yang diizinkan
+  if (!isAllowedTgChat(m.chat)) return;
+
+  const groupLabel = canonicalTgGroupLabel(m.chat);
+  const item: NewsItemInput = {
     title: cleanTitle(m.text).slice(0, 120),
     link: m.link,
     body: m.text.slice(0, 700),
-    source: `tg:${m.chatTitle}`,
+    source: `tg:${groupLabel}`,
     date: m.date.toISOString(),
   };
-  // ringkasan harian grup (daily recap) = daftar isi kemarin, bukan berita — jangan masuk feed
-  if (RECAP_GATE.test(m.text.slice(0, 120))) return;
+  // ringkasan harian grup / multi-project digest bukan berita untuk 1 project
+  if (RECAP_GATE.test(m.text.slice(0, 260)) || isMultiProjectDigest(m.text)) return;
   if (db.prepare("SELECT 1 FROM news_items WHERE url = ?").get(item.link)) return;
   if (db.prepare("SELECT 1 FROM opportunities WHERE link = ?").get(item.link)) return;
 
-  const text = `${m.chatTitle} ${m.text}`;
+  const text = m.text;
   let { category, important } = classify(text);
   let matched: ProjectRow | null = null;
-  let matchedIdx = -1;
-  let strongMatch = false;
+  let matchedHints: StrictHints | null = null;
   for (let i = 0; i < projects.length; i++) {
-    const s = matchStrength(text, hints[i]);
-    if (s) {
+    if (strictMatchesProject(text, hints[i])) {
       matched = projects[i];
-      matchedIdx = i;
-      strongMatch = s === "strong";
+      matchedHints = hints[i];
       break;
     }
   }
   let summary = "";
 
-  // community chatter is noisy — always LLM-vet messages that keyword-match a portfolio project
+  // community chatter is noisy — LLM-vet messages that match a portfolio project or look important
   if (llmConfigured() && (matched || important)) {
     const r = await llmClassify(
-      { ...item, title: `[${m.chatTitle}] ${item.title}` },
+      { ...item, title: `[${groupLabel}] ${item.title}` },
       projectNames,
     ).catch(() => null);
     if (r) {
@@ -1241,21 +1460,11 @@ async function processCommunityMessage(
       important = important || Boolean(r.important);
       summary = String(r.summary ?? "").slice(0, 200);
       const rp = r.project;
-      // the LLM sometimes "recognizes" a portfolio project in unrelated chatter
-      // (e.g. "semoga aja nanti no vesting" → matched to a random farmed project).
-      // Only trust its claim when the message actually mentions that project
-      // (name / @handle / @channel / domain).
       if (rp && !matched) {
         const idx = projects.findIndex((p) => p.name.toLowerCase() === rp.toLowerCase());
-        if (idx >= 0 && mentionsProject(text, hints[idx])) {
+        if (idx >= 0 && strictMatchesProject(text, hints[idx])) {
           matched = projects[idx];
-          matchedIdx = idx;
-          strongMatch = true; // LLM + mention nyata = percaya
         }
-      }
-      // match cuma dari kata generik (mis. "model") & LLM gak bilang ini project itu → batal atribusi
-      if (matched && !strongMatch && rp?.toLowerCase() !== matched.name.toLowerCase()) {
-        matched = null;
       }
       if (matched && r.tge_date && /^\d{4}-\d{2}-\d{2}$/.test(r.tge_date)) {
         db.prepare("UPDATE projects SET tge_date = ? WHERE id = ? AND (tge_date IS NULL OR tge_date = '')").run(r.tge_date, matched.id);
@@ -1264,8 +1473,8 @@ async function processCommunityMessage(
   }
 
   if (matched) {
-    // testnet → mainnet auto-promotion from finder/official intel
-    promoteToMainnetIfLive(matched.id, category, text, matched.name, `tg:${m.chatTitle}`, m.link);
+    // testnet → mainnet auto-promotion from finder intel
+    promoteToMainnetIfLive(matched.id, category, text, matched.name, `tg:${groupLabel}`, m.link);
     // news about a portfolio project → per-project feed + instant push
     const stored = storeItem(item, matched.id, category, important);
     if (stored) onInserted(1);
@@ -1274,27 +1483,31 @@ async function processCommunityMessage(
       await sendMessage(
         `📣 <b>Update Garapan</b>\n` +
           `<b>${esc(matched.name)}</b> ${cm.icon} ${cm.label}\n` +
-          `via ${esc(m.chatTitle)}\n\n` +
+          `via ${esc(groupLabel)}\n\n` +
           `<blockquote>💬 ${esc(summary || item.title)}</blockquote>\n` +
           `${item.link}`,
       );
     }
-    // late finder intel: extract actionable missions (badge/quest/check-in…) for this project
+    // Ekstrak & gabungkan task dari pesan 3 grup (LLM + fallback deterministik agar selalu jalan dengan bot!)
+    const detSeeds = extractDeterministicTasks(matched.name, m.text, m.link, m.date.toISOString(), matchedHints);
+    let llmSeeds: MissionSeed[] | null = null;
     if (TASK_GATE.test(m.text)) {
-      const seeds = await llmExtractMissions(matched.name, m.text).catch(() => null);
-      if (seeds && seeds.length) {
-        // sumber misi = pesan grup yang ngasih quest-nya
-        for (const s of seeds) s.source = m.link;
-        const added = insertMissions(matched.id, seeds);
-        if (added.length > 0 && telegramConfigured()) {
-          await sendMessage(
-            `🆕 <b>MISI BARU</b>\n\n` +
-              `<b>${esc(matched.name)}</b>\n\n` +
-              `<blockquote>${added.map((t) => `• ${esc(t)}`).join("\n")}</blockquote>\n` +
-              `🔗 ${m.link}\n` +
-              `via ${esc(m.chatTitle)}`,
-          );
-        }
+      llmSeeds = await llmExtractMissions(matched.name, m.text).catch(() => null);
+    }
+    const mergedSeeds =
+      llmSeeds && llmSeeds.length > 0
+        ? llmSeeds.map((s) => ({ ...s, source: m.link }))
+        : detSeeds;
+    if (mergedSeeds.length > 0) {
+      const added = mergeProjectTasks(matched.id, matched.name, mergedSeeds, 4);
+      if (added.length > 0 && telegramConfigured()) {
+        await sendMessage(
+          `🆕 <b>MISI BARU</b>\n\n` +
+            `<b>${esc(matched.name)}</b>\n\n` +
+            `<blockquote>${added.map((t) => `• ${esc(t)}`).join("\n")}</blockquote>\n` +
+            `🔗 ${m.link}\n` +
+            `via ${esc(groupLabel)}`,
+        );
       }
     }
     // TGE radar: ONLY for projects the farmer actually farms — a confirmed
@@ -1307,7 +1520,7 @@ async function processCommunityMessage(
           v.date,
           matched.id,
         );
-        const evId = storeTgeEvent({ ...v, date: v.date }, `tg:${m.chatTitle}`, m.link, matched.id, matched.name);
+        const evId = storeTgeEvent({ ...v, date: v.date }, `tg:${groupLabel}`, m.link, matched.id, matched.name);
         if (evId && telegramConfigured()) {
           onInserted(1);
           await sendMessage(
@@ -1315,7 +1528,7 @@ async function processCommunityMessage(
               `<b>${esc(matched.name)}</b> — 📅 ${v.date}\n\n` +
               `<blockquote>🗓️ ${esc(v.note)}</blockquote>\n` +
               `🔗 ${m.link}\n` +
-              `via ${esc(m.chatTitle)}`,
+              `via ${esc(groupLabel)}`,
           );
         }
       }
@@ -1451,9 +1664,10 @@ async function llmGenerateMissions(
               ? link
               : "",
           source:
-            source && /^https?:\/\/t\.me\//.test(source) && chatAll.includes(source) ? source : "",
+            source && /^https?:\/\/t\.me\//.test(source) && isAllowedTgChat(source) && chatAll.includes(source) ? source : "",
         };
-      });
+      })
+      .filter((m) => Boolean(m.source));
   } catch {
     return null;
   }
@@ -1637,18 +1851,19 @@ export async function relinkMissions(projectId: number): Promise<number> {
     .all(projectId) as Array<{ id: number; title: string }>;
   if (empty.length === 0) return 0;
 
-  const channelRow = db.prepare("SELECT value FROM settings WHERE key = ?").get(`tg_channel:${p.id}`) as
-    | { value: string }
-    | undefined;
-  const hint = buildHints(p, channelRow?.value ?? null);
+  const hint = buildStrictHints(p);
 
   const rows = db
-    .prepare("SELECT chat_title, text, ocr_text, link FROM tg_messages WHERE date IS NOT NULL ORDER BY date ASC")
+    .prepare(
+      `SELECT chat_title, text, ocr_text, link FROM tg_messages
+       WHERE lower(chat) IN (${ALLOWED_TG_SQL_IN}) AND date IS NOT NULL ORDER BY date ASC`,
+    )
     .all() as Array<{ chat_title: string; text: string; ocr_text: string; link: string }>;
   const chatter: string[] = [];
   for (const r of rows) {
-    if (!mentionsProject(`${r.chat_title} ${r.text} ${r.ocr_text}`, hint)) continue;
-    chatter.push(`- ${`${r.text} ${r.ocr_text}`.slice(0, 200)}\n  src: ${r.link}`);
+    const full = `${r.text} ${r.ocr_text}`.trim();
+    if (!strictMatchesProject(full, hint)) continue;
+    chatter.push(`- ${full.slice(0, 200)}\n  src: ${r.link}`);
   }
   if (chatter.length === 0) return 0;
   const chatAll = chatter.join("\n").slice(0, 6000);
@@ -1713,71 +1928,55 @@ export async function relinkMissions(projectId: number): Promise<number> {
   }
 }
 
-export async function deepBackfillProject(projectId: number): Promise<{ news: number; missions: number }> {  const p = db.prepare("SELECT * FROM projects WHERE id = ?").get(projectId) as ProjectRow | undefined;
+export async function deepBackfillProject(projectId: number): Promise<{ news: number; missions: number }> {
+  const p = db.prepare("SELECT * FROM projects WHERE id = ?").get(projectId) as ProjectRow | undefined;
   if (!p) return { news: 0, missions: 0 };
 
-  // heavier pull so year-old discussions are in the archive too
+  // Tarik histori terbaru dari 3 grup Telegram terkunci saja
   if (userbotConfigured()) {
     await deepArchiveChats(2000).catch(() => 0);
   }
 
-  const channelRow = db.prepare("SELECT value FROM settings WHERE key = ?").get(`tg_channel:${p.id}`) as
-    | { value: string }
-    | undefined;
-  const hint = buildHints(p, channelRow?.value ?? null);
-  const names = db.prepare("SELECT name FROM projects WHERE status = 'active'").all().map((r) => (r as { name: string }).name);
+  // 1. Sinkronisasi deterministik KETAT (prune berita & task nyasar + masukkan berita valid 3 grup + merge task lintas 3 grup)
+  const baseSync = syncProjectFromArchive(projectId, { pruneWrongNews: true, pruneWrongTasks: true, maxTasks: 8 });
+  const found = baseSync.newsAdded;
+  let missions = baseSync.tasksAdded.length;
 
+  // 2. Cek promosi mainnet & TGE + opsional pengayaan misi via LLM hanya dari pesan yang LOLOS strictMatchesProject
+  const hint = buildStrictHints(p);
   const rows = db
-    .prepare("SELECT * FROM tg_messages WHERE date IS NOT NULL ORDER BY date ASC")
+    .prepare(
+      `SELECT chat, chat_title, text, ocr_text, link, date FROM tg_messages
+       WHERE lower(chat) IN (${ALLOWED_TG_SQL_IN}) AND date IS NOT NULL ORDER BY date DESC LIMIT 400`,
+    )
     .all() as Array<{ chat: string; chat_title: string; text: string; ocr_text: string; link: string; date: string | null }>;
 
-  let found = 0;
   const chatter: string[] = [];
   for (const r of rows) {
     const full = `${r.text} ${r.ocr_text}`.trim();
-    const text = `${r.chat_title} ${full}`;
-    if (!mentionsProject(text, hint)) continue;
-    const item: NewsItemInput = {
-      title: cleanTitle(full).slice(0, 120),
-      link: r.link,
-      body: full.slice(0, 700),
-      source: `tg:${r.chat_title}`,
-      date: r.date,
-    };
-    const { category, important } = classify(text);
-    let cat = category;
-    // history already says mainnet → promote right away, not just via live polls
-    promoteToMainnetIfLive(projectId, cat, text, p.name, `tg:${r.chat_title}`, r.link);
-    let imp = important;
-    let tgeDate: string | null = null;
-    if (llmConfigured() && important) {
-      const v = await llmClassify({ ...item, title: `[${r.chat_title}] ${item.title}` }, names).catch(() => null);
-      if (v) {
-        if (v.category) cat = v.category;
-        imp = imp || Boolean(v.important);
-        if (v.tge_date && /^\d{4}-\d{2}-\d{2}$/.test(v.tge_date)) tgeDate = v.tge_date;
-      }
+    if (!strictMatchesProject(full, hint)) continue;
+    const groupLabel = canonicalTgGroupLabel(r.chat);
+    const { category } = classify(full);
+    promoteToMainnetIfLive(projectId, category, full, p.name, `tg:${groupLabel}`, r.link);
+    if (/\b(tge|listing|snapshot|launch(?:ing| date)?)\b/i.test(full)) {
+      noteTgeFromNews(projectId, p.name, full, `tg:${groupLabel}`, r.link);
     }
-    if (storeItem(item, projectId, cat, imp)) {
-      found++;
-      chatter.push(`- (${String(r.date).slice(0, 10)}) ${r.text.slice(0, 200)}\n  src: ${r.link}`);
-    }
-    if (tgeDate) {
-      db.prepare("UPDATE projects SET tge_date = ? WHERE id = ? AND (tge_date IS NULL OR tge_date = '')").run(tgeDate, projectId);
+    chatter.push(`- (${String(r.date).slice(0, 10)}) ${full.slice(0, 220)}\n  src: ${r.link}`);
+    if (chatter.length >= 12) break;
+  }
+
+  if (llmConfigured() && chatter.length > 0) {
+    const enr: Enrichment | null = p.enrichment ? JSON.parse(p.enrichment) : null;
+    const seeds = await llmGenerateMissions(p.name, enr, chatter.join("\n")).catch(() => null);
+    if (seeds && seeds.length) {
+      missions += mergeProjectTasks(projectId, p.name, seeds, 6).length;
     }
   }
 
-  // generate missions grounded in enrichment + collected chatter
-  let missions = 0;
-  const enr: Enrichment | null = p.enrichment ? JSON.parse(p.enrichment) : null;
-  const seeds = await llmGenerateMissions(p.name, enr, chatter.slice(-10).join("\n")).catch(() => null);
-  if (seeds && seeds.length) {
-    // the generic "Daily task" placeholder gets replaced by real missions
-    db.prepare("DELETE FROM tasks WHERE project_id = ? AND title = 'Daily task'").run(projectId);
-    missions = insertMissions(projectId, [...MISSION_TEMPLATES, ...seeds]).length;
-  } else if (!db.prepare("SELECT 1 FROM tasks WHERE project_id = ?").get(projectId)) {
-    missions = insertMissions(projectId, MISSION_TEMPLATES).length;
+  if (!db.prepare("SELECT 1 FROM tasks WHERE project_id = ?").get(projectId)) {
+    missions += mergeProjectTasks(projectId, p.name, MISSION_TEMPLATES, 2).length;
   }
+
   return { news: found, missions };
 }
 
@@ -1797,8 +1996,17 @@ function normalizeDay(date?: string | null): string {
 function storeItem(item: NewsItemInput, projectId: number | null, category: string, important: boolean): boolean {
   const exists = db.prepare("SELECT 1 FROM news_items WHERE url = ?").get(item.link);
   if (exists) return false;
+  const day = normalizeDay(item.date);
+  if (projectId) {
+    const pRow = db.prepare("SELECT name FROM projects WHERE id = ?").get(projectId) as { name: string } | undefined;
+    const recent = db
+      .prepare("SELECT project_id, title, body, day FROM news_items WHERE project_id = ? AND day >= date(?, '-7 days')")
+      .all(projectId, day.slice(0, 10)) as Array<{ project_id: number; title: string; body: string; day: string }>;
+    const cand = { project_id: projectId, title: item.title, body: item.body, day };
+    if (recent.some((e) => isDuplicateNewsItem(e, cand, pRow?.name))) return false;
+  }
   db.prepare(
     "INSERT OR IGNORE INTO news_items (project_id, source, title, url, body, category, important, day) VALUES (?,?,?,?,?,?,?,?)",
-  ).run(projectId, item.source, item.title, item.link, item.body, category, important ? 1 : 0, normalizeDay(item.date));
+  ).run(projectId, item.source, item.title, item.link, item.body, category, important ? 1 : 0, day);
   return true;
 }

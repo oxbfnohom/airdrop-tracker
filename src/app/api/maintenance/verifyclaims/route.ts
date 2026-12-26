@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import db from "@/lib/db";
 import { verifyClaims } from "@/lib/news";
+import { requireAdminOrNotFound } from "@/lib/workspaceAuth";
 
 /**
  * POST /api/maintenance/verifyclaims — satu kali: fact-check klaim funding/
@@ -8,6 +9,8 @@ import { verifyClaims } from "@/lib/news";
  * hasilnya langsung masuk DB — cek beberapa menit kemudian.
  */
 export async function POST() {
+  const denied = await requireAdminOrNotFound();
+  if (denied) return denied;
   const rows = db
     .prepare(
       "SELECT id, name, url, link, body, funding, tokenomics, x_followers FROM opportunities WHERE status = 'new' AND (funding != '' OR tokenomics != '' OR x_followers != '')",

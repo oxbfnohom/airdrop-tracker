@@ -155,4 +155,75 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
 `);
 
+// ---- Multi-user Public Mode schema (100% additive; existing data = workspace_id 1) ----
+db.exec(`
+CREATE TABLE IF NOT EXISTS workspaces (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  label TEXT NOT NULL DEFAULT '',
+  wallet_address TEXT UNIQUE,
+  bot_token_enc TEXT NOT NULL DEFAULT '',
+  bot_username TEXT NOT NULL DEFAULT '',
+  bot_chat_id TEXT NOT NULL DEFAULT '',
+  bot_webhook_secret TEXT NOT NULL DEFAULT '',
+  is_admin INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+INSERT OR IGNORE INTO workspaces (id, label, is_admin) VALUES (1, 'Boss Workspace', 1);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  device_label TEXT NOT NULL DEFAULT 'Browser',
+  auth_method TEXT NOT NULL DEFAULT 'wallet',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  last_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+  expires_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS auth_nonces (
+  nonce TEXT PRIMARY KEY,
+  purpose TEXT NOT NULL,
+  workspace_id INTEGER,
+  wallet_address TEXT NOT NULL DEFAULT '',
+  bot_token_enc TEXT NOT NULL DEFAULT '',
+  bot_username TEXT NOT NULL DEFAULT '',
+  code TEXT NOT NULL DEFAULT '',
+  verified INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS workspace_opps (
+  workspace_id INTEGER NOT NULL,
+  opp_id INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  project_id INTEGER,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (workspace_id, opp_id)
+);
+`);
+
+if (!projCols.includes("workspace_id")) {
+  db.exec("ALTER TABLE projects ADD COLUMN workspace_id INTEGER NOT NULL DEFAULT 1");
+}
+const walletCols = (db.prepare("PRAGMA table_info(wallets)").all() as Array<{ name: string }>).map((c) => c.name);
+if (!walletCols.includes("workspace_id")) {
+  db.exec("ALTER TABLE wallets ADD COLUMN workspace_id INTEGER NOT NULL DEFAULT 1");
+}
+const tgeCols = (db.prepare("PRAGMA table_info(tge_events)").all() as Array<{ name: string }>).map((c) => c.name);
+if (!tgeCols.includes("workspace_id")) {
+  db.exec("ALTER TABLE tge_events ADD COLUMN workspace_id INTEGER NOT NULL DEFAULT 1");
+}
+
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_projects_workspace ON projects(workspace_id, status);
+  CREATE INDEX IF NOT EXISTS idx_wallets_workspace ON wallets(workspace_id);
+  CREATE INDEX IF NOT EXISTS idx_tge_workspace ON tge_events(workspace_id, status);
+  CREATE INDEX IF NOT EXISTS idx_sessions_workspace ON sessions(workspace_id);
+  CREATE INDEX IF NOT EXISTS idx_auth_nonces_code ON auth_nonces(code, purpose);
+  CREATE INDEX IF NOT EXISTS idx_workspace_opps_ws ON workspace_opps(workspace_id, status);
+`);
+
 export default db;

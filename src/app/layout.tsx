@@ -1,11 +1,27 @@
 import type { Metadata, Viewport } from "next";
-import { Nunito, JetBrains_Mono } from "next/font/google";
+import { Bricolage_Grotesque, Manrope, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { ToastProvider } from "@/components/ui/Toast";
+import { ThemeProvider } from "@/components/ThemeAmbient";
 import PWARegister from "@/components/PWARegister";
 
-const nunito = Nunito({ subsets: ["latin"], variable: "--font-nunito" });
-const jbMono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains" });
+const bricolage = Bricolage_Grotesque({
+  subsets: ["latin"],
+  weight: ["500", "600", "700", "800"],
+  variable: "--font-bricolage",
+});
+
+const manrope = Manrope({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700", "800"],
+  variable: "--font-manrope",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-jetbrains-mono",
+});
 
 export const metadata: Metadata = {
   title: "Airdrop Tracker",
@@ -17,13 +33,17 @@ export const metadata: Metadata = {
     title: "Tracker",
   },
   icons: {
-    icon: [{ url: "/icon-192.png", sizes: "192x192", type: "image/png" }],
-    apple: [{ url: "/icon-512.png", sizes: "512x512", type: "image/png" }],
+    icon: [
+      { url: "/icon.svg?v=2", type: "image/svg+xml" },
+      { url: "/icon-192.png?v=2", sizes: "192x192", type: "image/png" },
+    ],
+    shortcut: [{ url: "/favicon.ico?v=2" }],
+    apple: [{ url: "/icon-512.png?v=2", sizes: "512x512", type: "image/png" }],
   },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0b0b0b",
+  themeColor: "#07080c",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
@@ -32,8 +52,13 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="id">
-      <body className={`${nunito.variable} ${jbMono.variable} antialiased bg-bg text-text`}>
-        <ToastProvider>{children}</ToastProvider>
+      <body
+        data-theme="dark"
+        className={`${bricolage.variable} ${manrope.variable} ${jetbrainsMono.variable} antialiased bg-bg text-text`}
+      >
+        <ThemeProvider>
+          <ToastProvider>{children}</ToastProvider>
+        </ThemeProvider>
         <PWARegister />
       </body>
     </html>

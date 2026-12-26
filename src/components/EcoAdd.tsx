@@ -54,7 +54,7 @@ export default function EcoAdd({ parent, hasKids, onAdded }: { parent: ProjectVi
         value={url}
         onChange={(e) => setUrl(e.target.value)}
         placeholder="link ekosistem… (nama ngisi sendiri dari link)"
-        className="min-w-32 flex-1 rounded-md border border-border bg-bg px-2 py-1 outline-none placeholder:text-faint focus:border-accent"
+        className="input-well min-w-32 flex-1 px-2.5 py-1.5"
       />
       <input
         value={displayName}
@@ -63,11 +63,11 @@ export default function EcoAdd({ parent, hasKids, onAdded }: { parent: ProjectVi
           setNameTouched(true);
         }}
         placeholder="nama (auto dari link)"
-        className={`min-w-24 flex-1 rounded-md border border-border bg-bg px-2 py-1 outline-none placeholder:text-faint focus:border-accent ${
+        className={`input-well min-w-24 flex-1 px-2.5 py-1.5 ${
           !nameTouched && displayName ? "text-muted" : ""
         }`}
       />
-      <button disabled={busy} className="rounded-md border border-border px-2 py-1 transition-colors hover:bg-surface-2 disabled:opacity-50">
+      <button disabled={busy} className="btn-secondary px-3 py-1.5 text-xs">
         add
       </button>
     </form>

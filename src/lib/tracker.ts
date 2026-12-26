@@ -1,9 +1,12 @@
 import db from "./db";
-import { localDay, nameTokens, tickerTokens } from "./types";
+import { localDay } from "./types";
 import type { Category, Project, Task } from "./types";
 import { checkChainActivity, etherscanConfigured } from "./chain";
 import { editMessageText, sendAndGetId, sendMessage, telegramConfigured } from "./telegram";
-import { guessQuestType, tgBuzzTier } from "./news";
+import { classifyOpportunity } from "./classify";
+import { isAllowedTgSource } from "./tgSources";
+import { getProjectTelegramIntel } from "./tierScore";
+import { ADMIN_WORKSPACE_ID, getSettingForWorkspace, setSettingForWorkspace } from "./workspaceAuth";
 
 export interface TaskView extends Task {
   doneToday: boolean;
@@ -18,11 +21,15 @@ export interface ProjectView extends Project {
   tgChannel: string | null;
   /** Hari-hari (YYYY-MM-DD, ascending) dengan minimal satu task ter-log — buat heatmap aktivitas. */
   activeDays: string[];
-  /** Tier konsensus terbaik dari semua grup finder yang bahas project ini. */
+  /** Tier konsensus gabungan (funding + X + komentar 3 grup Telegram). */
   tier: string | null;
-  /** Funding + link sumber dari sinyal grup (kalau riset web gak nemu). */
+  /** Penjelasan singkat sinyal pembentuk tier untuk tooltip. */
+  tierReason?: string;
+  /** Total komentar (replies) di 3 grup Telegram untuk project ini. */
+  tgReplies?: number;
+  /** Funding + link sumber dari sinyal 3 grup (kalau riset web gak nemu). */
   oppFunding: string | null;
-  oppSources: Array<{ group: string; link: string }>;
+  oppSources: Array<{ group: string; link: string; replies?: number; msgs?: number }>;
 }
 
 /** Distinct days with any completed log for the project, used for streak + heatmap. */
@@ -48,18 +55,20 @@ function calcStreak(days: Set<string>): number {
   return streak;
 }
 
-export function getProjectView(id: number): ProjectView | null {
-  const views = getDashboard("active");
+export function getProjectView(id: number, workspaceId?: number): ProjectView | null {
+  const views = getDashboard("active", workspaceId);
   const v = views.find((p) => p.id === id);
   if (v) return v;
   // also allow viewing archived/done projects
-  const others = getDashboard("archived").find((p) => p.id === id) ?? getDashboard("done").find((p) => p.id === id);
+  const others =
+    getDashboard("archived", workspaceId).find((p) => p.id === id) ??
+    getDashboard("done", workspaceId).find((p) => p.id === id);
   return others ?? null;
 }
 
 /** Anak ekosistem satu garapan (1 level doang) — urutan: yang belum beres duluan, abis itu nama. */
-export function getEcosystemKids(id: number): ProjectView[] {
-  return getDashboard("active")
+export function getEcosystemKids(id: number, workspaceId?: number): ProjectView[] {
+  return getDashboard("active", workspaceId)
     .filter((p) => p.parent_id === id)
     .sort(
       (a, b) =>
@@ -68,70 +77,14 @@ export function getEcosystemKids(id: number): ProjectView[] {
     );
 }
 
-const TIER_RANK: Record<string, number> = { S: 0, A: 1, B: 2, C: 3 };
-
-/** Nama normal buat nyocokin project ↔ peluang antar grup (sama kayak API opportunities). */
-function oppKey(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim()
-    .split(" ")
-    .slice(0, 4)
-    .join(" ");
-}
-
-/** Tier terbaik + funding + sumber grup buat satu project, dari seluruh peluang yang bahas namanya. */
-function oppConsensus(name: string): { tier: string | null; funding: string | null; sources: Array<{ group: string; link: string }> } {
-  const key = oppKey(name);
-  if (!key) return { tier: null, funding: null, sources: [] };
-  const rows = db
-    .prepare("SELECT name, tier, funding, source, link FROM opportunities WHERE name != ''")
-    .all() as Array<{ name: string; tier: string; funding: string; source: string; link: string }>;
-
-  // nama ramah grup dari arsip
-  const chatTitles = new Map<string, string>();
-  for (const r of db.prepare("SELECT DISTINCT chat, chat_title FROM tg_messages").all() as Array<{ chat: string; chat_title: string }>) {
-    if (r.chat_title) chatTitles.set(r.chat, r.chat_title);
-  }
-
-  // token nama ≥4 huruf, atau ticker/alias yang sama (mis. "(DAC)" di dua nama beda gaya nulis)
-  const myTokens = new Set(nameTokens(name).filter((t) => t.length >= 4));
-  const myTickers = new Set(tickerTokens(name));
-  const sameProject = (oppName: string) =>
-    oppKey(oppName) === key ||
-    nameTokens(oppName).some((t) => t.length >= 4 && myTokens.has(t)) ||
-    tickerTokens(oppName).some((t) => myTickers.has(t));
-
-  let tier: string | null = null;
-  let funding: string | null = null;
-  const byChat = new Map<string, { group: string; link: string }>();
-  for (const r of rows) {
-    if (!sameProject(r.name)) continue;
-    if (TIER_RANK[r.tier] !== undefined && (tier === null || TIER_RANK[r.tier] < TIER_RANK[tier])) tier = r.tier;
-    if (!funding && r.funding && r.funding.trim() && r.funding.trim().toLowerCase() !== "unknown") funding = r.funding.trim();
-    const chat = r.source.replace(/^tg:/, "");
-    if (!byChat.has(chat)) byChat.set(chat, { group: chatTitles.get(chat) || chat, link: r.link });
-  }
-  return { tier, funding, sources: [...byChat.values()] };
-}
-
-/**
- * Tier dari engagement grup: berapa banyak pesan nyebut project ini, di berapa grup,
- * plus reaksi emoji & reply yang kearsip. Garapan yang lagi rame dibahas → tier tinggi.
- * Nyocokin lewat token nama (ticker/alias), gak harus nama lengkap persis.
- */
-
-export function getDashboard(status = "active"): ProjectView[] {
+export function getDashboard(status = "active", workspaceId = ADMIN_WORKSPACE_ID): ProjectView[] {
   const today = localDay();
   const projects = db
-    .prepare("SELECT * FROM projects WHERE status = ? ORDER BY created_at DESC")
-    .all(status) as Project[];
+    .prepare("SELECT * FROM projects WHERE status = ? AND workspace_id = ? ORDER BY created_at DESC")
+    .all(status, workspaceId) as Project[];
 
   return projects.map((p) => {
-    const tgChannel = db
-      .prepare("SELECT value FROM settings WHERE key = ?")
-      .get(`tg_channel:${p.id}`) as { value: string } | undefined;
+    const tgChannelVal = getSettingForWorkspace(workspaceId, `tg_channel:${p.id}`);
     const tasks = db
       .prepare("SELECT * FROM tasks WHERE project_id = ? ORDER BY created_at ASC")
       .all(p.id) as Task[];
@@ -163,20 +116,19 @@ export function getDashboard(status = "active"): ProjectView[] {
     const doneCount = taskViews.filter((t) => t.doneToday).length;
     const ratio = taskViews.length === 0 ? "—" : `${doneCount}/${taskViews.length}`;
 
-    const consensus = oppConsensus(p.name);
-    // tier final: dari engagement grup (banyak pesan/reaksi/grup yang bahas) —
-    // kalau blom pernah dibahas grup, fallback ke tier konsensus peluang
-    const tier = tgBuzzTier(p.name) ?? consensus.tier;
+    const intel = getProjectTelegramIntel(p);
     return {
       ...p,
       tasks: taskViews,
       doneRatio: ratio,
       streakDays: calcStreak(days),
-      tgChannel: tgChannel?.value ?? null,
+      tgChannel: tgChannelVal ?? null,
       activeDays: [...days].sort(),
-      tier,
-      oppFunding: consensus.funding,
-      oppSources: consensus.sources,
+      tier: intel.tier,
+      tierReason: intel.tierReason,
+      tgReplies: intel.tgStats.totalReplies,
+      oppFunding: intel.funding,
+      oppSources: intel.sources,
     };
   });
 }
@@ -187,11 +139,80 @@ function isTaskEverDone(taskId: number): boolean {
 
 export type GlobalStreak = { n: number; day: string };
 
-/** Streak global = hari berturut-turut SEMUA garapan beres. Simpel: {n, day} di settings. */
-export function getGlobalStreak(): GlobalStreak {
+export interface CalendarDayEntry {
+  tasks: number;
+  projects: number;
+  names: string[];
+}
+
+export interface WorkspaceCalendar {
+  days: Record<string, CalendarDayEntry>;
+  /** Hari berturut-turut dengan minimal 1 task selesai (hidup kalau hari ini atau kemarin aktif). */
+  activeStreak: number;
+  /** Rekor streak aktif terpanjang sepanjang riwayat workspace. */
+  bestActiveStreak: number;
+  /** Total hari unik yang pernah aktif. */
+  totalActiveDays: number;
+}
+
+/** Agregasi kalender streak harian per workspace dari task_logs (termasuk project arsip/selesai agar riwayat tidak hilang). */
+export function getWorkspaceCalendar(workspaceId = ADMIN_WORKSPACE_ID): WorkspaceCalendar {
+  const rows = db
+    .prepare(
+      `SELECT tl.day AS day, p.name AS project_name, COUNT(*) AS cnt
+       FROM task_logs tl
+       JOIN tasks t ON t.id = tl.task_id
+       JOIN projects p ON p.id = t.project_id
+       WHERE p.workspace_id = ?
+       GROUP BY tl.day, p.id
+       ORDER BY tl.day ASC, cnt DESC`,
+    )
+    .all(workspaceId) as Array<{ day: string; project_name: string; cnt: number }>;
+
+  const days: Record<string, CalendarDayEntry> = {};
+  for (const r of rows) {
+    const entry = days[r.day] ?? { tasks: 0, projects: 0, names: [] };
+    entry.tasks += r.cnt;
+    entry.projects += 1;
+    if (entry.names.length < 4 && r.project_name && !entry.names.includes(r.project_name)) {
+      entry.names.push(r.project_name);
+    }
+    days[r.day] = entry;
+  }
+
+  const daySet = new Set(Object.keys(days));
+  const activeStreak = calcStreak(daySet);
+
+  // Hitung rekor terpanjang sepanjang masa dari sorted YYYY-MM-DD
+  const sorted = [...daySet].sort();
+  let bestActiveStreak = 0;
+  let run = 0;
+  let prevMs: number | null = null;
+  for (const ds of sorted) {
+    const [y, m, d] = ds.split("-").map(Number);
+    const ms = Date.UTC(y, (m || 1) - 1, d || 1);
+    if (prevMs !== null && Math.round((ms - prevMs) / 86_400_000) === 1) {
+      run += 1;
+    } else {
+      run = 1;
+    }
+    if (run > bestActiveStreak) bestActiveStreak = run;
+    prevMs = ms;
+  }
+
+  return {
+    days,
+    activeStreak,
+    bestActiveStreak,
+    totalActiveDays: sorted.length,
+  };
+}
+
+/** Streak global = hari berturut-turut SEMUA garapan beres. Terisolasi per workspace. */
+export function getGlobalStreak(workspaceId = ADMIN_WORKSPACE_ID): GlobalStreak {
   try {
-    const row = db.prepare("SELECT value FROM settings WHERE key = 'streak_global'").get() as { value: string } | undefined;
-    if (row) return JSON.parse(row.value) as GlobalStreak;
+    const raw = getSettingForWorkspace(workspaceId, "streak_global");
+    if (raw) return JSON.parse(raw) as GlobalStreak;
   } catch {
     // settings korup → anggap belum ada
   }
@@ -199,20 +220,20 @@ export function getGlobalStreak(): GlobalStreak {
 }
 
 /** Angka streak yang masih hidup: full kemarin/hari ini → n, selain itu 0 (putus). */
-export function globalStreakAlive(): number {
-  const s = getGlobalStreak();
+export function globalStreakAlive(workspaceId = ADMIN_WORKSPACE_ID): number {
+  const s = getGlobalStreak(workspaceId);
   const yesterday = localDay(new Date(Date.now() - 86_400_000));
   return s.day === localDay() || s.day === yesterday ? s.n : 0;
 }
 
 /** Dipanggil tiap habis toggle / auto-check: semua garapan beres → streak maju, sekali per hari. */
-export function bumpGlobalStreak(): void {
+export function bumpGlobalStreak(workspaceId = ADMIN_WORKSPACE_ID): void {
   try {
-    const s = getGlobalStreak();
+    const s = getGlobalStreak(workspaceId);
     const day = localDay();
     if (s.day === day) return; // hari ini udah kehitet
 
-    const views = getDashboard("active");
+    const views = getDashboard("active", workspaceId);
     let totalDue = 0;
     for (const p of views) {
       const due = p.tasks.filter((t) => (t.freq === "once" ? !t.doneToday : true));
@@ -223,7 +244,7 @@ export function bumpGlobalStreak(): void {
 
     const yesterday = localDay(new Date(Date.now() - 86_400_000));
     const n = s.day === yesterday ? s.n + 1 : 1;
-    db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('streak_global', ?)").run(JSON.stringify({ n, day }));
+    setSettingForWorkspace(workspaceId, "streak_global", JSON.stringify({ n, day }));
   } catch {
     // streak gagal gak boleh ganggu toggle
   }
@@ -233,18 +254,63 @@ export function toggleTask(taskId: number, day = localDay()): boolean {
   const task = db.prepare("SELECT freq FROM tasks WHERE id = ?").get(taskId) as { freq: string } | undefined;
   if (!task) return false;
 
+  if (task.freq === "once") {
+    const anyLog = db.prepare("SELECT 1 FROM task_logs WHERE task_id = ? LIMIT 1").get(taskId);
+    if (anyLog) {
+      db.prepare("DELETE FROM task_logs WHERE task_id = ?").run(taskId);
+      return false;
+    }
+    db.prepare("INSERT INTO task_logs (task_id, day, auto) VALUES (?, ?, 0)").run(taskId, day);
+    return true;
+  }
+
   const existing = db.prepare("SELECT id FROM task_logs WHERE task_id = ? AND day = ?").get(taskId, day);
   if (existing) {
-    // "once" missions: completion is permanent — unchecking is only allowed the same day
-    if (task.freq === "once") {
-      const everDone = db.prepare("SELECT COUNT(*) c FROM task_logs WHERE task_id = ? AND day != ?").get(taskId, day) as { c: number };
-      if (everDone.c > 0) return true; // already permanently done — ignore
-    }
     db.prepare("DELETE FROM task_logs WHERE id = ?").run((existing as { id: number }).id);
     return false;
   }
   db.prepare("INSERT INTO task_logs (task_id, day, auto) VALUES (?, ?, 0)").run(taskId, day);
   return true;
+}
+
+/**
+ * Ceklis atau batalkan SEMUA task dalam satu garapan sekaligus secara atomik.
+ * Mendukung filter freq ("all" | "once" | "recurring") supaya Detail page & Card sama-sama presisi.
+ */
+export function setAllProjectTasks(
+  projectId: number,
+  done: boolean,
+  scope: "all" | "once" | "recurring" = "all",
+  day = localDay(),
+): { affected: number; total: number } {
+  const tasks = db
+    .prepare("SELECT id, freq FROM tasks WHERE project_id = ?")
+    .all(projectId) as Array<{ id: number; freq: string }>;
+
+  const targets = tasks.filter((t) => {
+    if (scope === "once") return t.freq === "once";
+    if (scope === "recurring") return t.freq !== "once";
+    return true;
+  });
+
+  const ins = db.prepare("INSERT OR IGNORE INTO task_logs (task_id, day, auto) VALUES (?, ?, 0)");
+  const delAll = db.prepare("DELETE FROM task_logs WHERE task_id = ?");
+  const delDay = db.prepare("DELETE FROM task_logs WHERE task_id = ? AND day = ?");
+  const hasAny = db.prepare("SELECT 1 FROM task_logs WHERE task_id = ? LIMIT 1");
+
+  let affected = 0;
+  const tx = db.transaction(() => {
+    for (const t of targets) {
+      if (done) {
+        if (t.freq === "once" && hasAny.get(t.id)) continue;
+        affected += ins.run(t.id, day).changes;
+      } else {
+        affected += t.freq === "once" ? delAll.run(t.id).changes : delDay.run(t.id, day).changes;
+      }
+    }
+  });
+  tx();
+  return { affected, total: targets.length };
 }
 
 /** Auto-check on-chain tasks; logs them when activity detected. Returns report lines. */
@@ -283,7 +349,10 @@ const CAT_ICON: Record<Category, string> = {
   retro: "🕰️",
   quest: "📋",
   nft: "🖼️",
+  waitlist: "📝",
+  node: "🖥️",
   social: "💬",
+  bot: "🤖",
   other: "📌",
 };
 
@@ -363,6 +432,7 @@ interface SaranRow {
   title: string;
   url: string;
   link: string;
+  source: string;
   tier: string;
   effort: string;
   reasons: string;
@@ -371,18 +441,22 @@ interface SaranRow {
 }
 
 /**
- * Item saran garapan — dipake digest pagi MAU command /saran.
+ * Item saran garapan — dipake digest pagi MAU command /saran (hanya dari 3 grup Telegram terkunci).
  * Tiap item: tier, jenis garapan, effort, jumlah grup, link garapan + link pesan TG sumber.
  */
 function saranItems(limit: number, since: string | null): string[] {
-  const rows = db
-    .prepare(
-      `SELECT name, title, url, link, tier, effort, reasons, quest_type, body FROM opportunities
-       WHERE status = 'new' AND tier IN ('S','A','B') ${since ? "AND created_at >= ?" : ""}
-       ORDER BY CASE tier WHEN 'S' THEN 0 WHEN 'A' THEN 1 ELSE 2 END, id DESC
-       LIMIT 60`,
-    )
-    .all(...(since ? [since] : [])) as SaranRow[];
+  const rows = (
+    db
+      .prepare(
+        `SELECT name, title, url, link, source, tier, effort, reasons, quest_type, body FROM opportunities
+         WHERE status = 'new' AND tier IN ('S','A','B')
+           AND created_at >= datetime('now', '-120 days')
+           ${since ? "AND created_at >= ?" : ""}
+         ORDER BY CASE tier WHEN 'S' THEN 0 WHEN 'A' THEN 1 ELSE 2 END, id DESC
+         LIMIT 80`,
+      )
+      .all(...(since ? [since] : [])) as SaranRow[]
+  ).filter((r) => isAllowedTgSource(r.source));
 
   // gabung repost antar grup: satu proyek = satu baris saran
   const seen = new Map<string, { row: SaranRow; mentions: number }>();
@@ -395,8 +469,14 @@ function saranItems(limit: number, since: string | null): string[] {
 
   return [...seen.values()].slice(0, limit).map(({ row: r, mentions }) => {
     const label = esc(r.name || r.title.split("\n")[0]);
-    // kartu lama (sebelum kolom jenis ada / masih "other") ditebak ulang dari teksnya
-    const qtype = r.quest_type && r.quest_type !== "other" ? r.quest_type : guessQuestType(`${r.title}\n${r.body}`);
+    const qtype = classifyOpportunity({
+      name: r.name,
+      title: r.title,
+      body: r.body,
+      url: r.url,
+      reasons: r.reasons,
+      llmType: r.quest_type,
+    });
     const chips = [
       QTYPE_ICON[qtype] ? `${QTYPE_ICON[qtype]} ${esc(qtype)}` : "",
       EFFORT_ID[r.effort] ? `⏱ ${EFFORT_ID[r.effort]}` : "",

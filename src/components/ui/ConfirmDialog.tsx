@@ -1,11 +1,14 @@
 "use client";
 
-/** Dialog konfirmasi buat aksi destruktif (delete / archive permanen). */
+import { useEffect } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import HoldButton from "../reactbits/HoldButton";
+
 export default function ConfirmDialog({
   open,
   title,
   description,
-  confirmLabel = "Hapus",
+  confirmLabel = "Tahan untuk hapus",
   onConfirm,
   onCancel,
 }: {
@@ -16,24 +19,56 @@ export default function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
-  if (!open) return null;
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onCancel]);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onCancel} role="dialog" aria-modal="true" aria-label={title}>
-      <div className="w-full max-w-sm rounded-2xl border border-border bg-surface p-6 shadow-[0_2px_4px_#00000057,0_12px_32px_#00000052]" onClick={(e) => e.stopPropagation()}>
-        <h3 className="text-sm font-semibold">{title}</h3>
-        {description && <p className="mt-1.5 text-xs leading-relaxed text-muted">{description}</p>}
-        <div className="mt-4 flex justify-end gap-2">
-          <button onClick={onCancel} className="rounded-md border border-border px-3 py-1.5 text-xs text-muted transition-colors hover:bg-surface-2 hover:text-text">
-            Batal
-          </button>
-          <button
-            onClick={onConfirm}
-            className="min-h-11 rounded-[13px] bg-danger px-4 py-2 text-[13px] font-extrabold text-[#0c1500] transition-transform hover:brightness-110 active:scale-[0.98]"
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.16 }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
+          onClick={onCancel}
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: 6 }}
+            transition={{ type: "spring", stiffness: 420, damping: 30 }}
+            className="bezel-shell w-full max-w-sm"
+            onClick={(e) => e.stopPropagation()}
           >
-            {confirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>
+            <div className="bezel-core p-6">
+              <h3 className="font-display text-[15px] font-bold tracking-tight text-text">{title}</h3>
+              {description && <p className="mt-1.5 text-xs leading-relaxed text-muted">{description}</p>}
+              <div className="mt-5 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={onCancel}
+                  className="btn-secondary min-h-9 px-3.5 text-xs text-muted hover:text-text"
+                >
+                  Batal
+                </button>
+                <HoldButton onComplete={onConfirm} doneLabel="Dihapus" duration={900}>
+                  {confirmLabel}
+                </HoldButton>
+              </div>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
