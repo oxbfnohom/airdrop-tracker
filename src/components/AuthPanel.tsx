@@ -179,6 +179,14 @@ export function AuthPanel({
   // Bot pairing state
   const [botToken, setBotToken] = useState("");
   const [pendingBot, setPendingBot] = useState<PendingBotPair | null>(null);
+  const [connectedBot, setConnectedBot] = useState<string | null>(null);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    };
+  }, []);
 
   // Cross-device state
   const [pairCode, setPairCode] = useState<{ code: string; formattedCode: string } | null>(null);
@@ -191,12 +199,24 @@ export function AuthPanel({
   const inlineHint = getTokenHint(botToken);
 
   const finishAuth = useCallback(
-    async (msg: string) => {
+    async (msg: string, botUsername?: string | null) => {
+      const cleanUser = (botUsername ?? "").replace(/^@/, "");
       toast(msg, "done");
+      setConnectedBot(cleanUser || "bot");
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+      if (standalone) {
+        closeTimerRef.current = setTimeout(() => {
+          void onAuthenticated();
+        }, 1600);
+        return;
+      }
+      // Refresh dashboard immediately behind the modal, then auto-close cleanly
       await onAuthenticated();
-      onClose?.();
+      closeTimerRef.current = setTimeout(() => {
+        onClose?.();
+      }, 1600);
     },
-    [onAuthenticated, onClose, toast],
+    [onAuthenticated, onClose, standalone, toast],
   );
 
   // Auto-poll pairing status every 1.5s when waiting for real bot START click in Telegram
@@ -215,7 +235,8 @@ export function AuthPanel({
         if (!cancelled && res.ok && data?.ok) {
           clearInterval(t);
           setPendingBot(null);
-          await finishAuth(`Bot @${data.workspace?.botUsername ?? pendingBot.botUsername} terhubung! Cek Telegram Anda.`);
+          const uname = data.workspace?.botUsername ?? pendingBot.botUsername;
+          await finishAuth(`Anda sudah terkoneksi dengan bot Telegram Anda (@${uname})!`, uname);
         }
       } catch {
         /* ignore transient poll error */
@@ -235,13 +256,14 @@ export function AuthPanel({
       if (r?.status === "paired") {
         clearInterval(t);
         setPairCode(null);
-        toast("Perangkat berhasil terhubung!", "done");
-        await onAuthenticated();
-        onClose?.();
+        await finishAuth(
+          "Anda sudah terkoneksi dengan bot Telegram Anda!",
+          r?.workspace?.botUsername,
+        );
       }
     }, 2000);
     return () => clearInterval(t);
-  }, [pairCode, onAuthenticated, onClose, toast]);
+  }, [pairCode, finishAuth]);
 
   async function copyNewbotCommand() {
     try {
@@ -311,7 +333,8 @@ export function AuthPanel({
       // Bot lama yang sudah pernah verifikasi → langsung masuk tanpa klik START ulang!
       if (data?.instantLogin) {
         setBotToken("");
-        await finishAuth(`Langsung masuk ke @${data.botUsername ?? data.workspace?.botUsername}!`);
+        const uname = data.botUsername ?? data.workspace?.botUsername;
+        await finishAuth(`Anda sudah terkoneksi dengan bot Telegram Anda (@${uname})!`, uname);
         return;
       }
       setPendingBot(data);
@@ -340,7 +363,8 @@ export function AuthPanel({
       }
       if (!res.ok) throw new Error(data?.error || "Gagal konfirmasi bot.");
       setPendingBot(null);
-      await finishAuth(`Bot @${data.workspace?.botUsername ?? pendingBot.botUsername} terhubung!`);
+      const uname = data.workspace?.botUsername ?? pendingBot.botUsername;
+      await finishAuth(`Anda sudah terkoneksi dengan bot Telegram Anda (@${uname})!`, uname);
     } catch (e) {
       setErr((e as Error).message || "Gagal konfirmasi bot.");
     } finally {
@@ -428,6 +452,74 @@ export function AuthPanel({
 
   const normalizedInput = normalizeTokenInput(botToken);
   const canSubmitToken = Boolean(normalizedInput) && !busy;
+
+  if (connectedBot !== null) {
+    return (
+      <BezelCard
+        tilt={false}
+        glow="hero"
+        className="w-full max-w-[520px]"
+        coreClassName="hero-command-core flex flex-col items-center gap-4 p-6 text-center sm:p-8"
+      >
+        <motion.div
+          initial={{ scale: 0.7, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={SPRING_SNAPPY}
+          className="grid size-14 place-items-center rounded-full border border-done/50 bg-done/15 text-done-fg shadow-[0_0_28px_-6px_var(--done)]"
+          aria-hidden="true"
+        >
+          <svg
+            width="26"
+            height="26"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="m5 12.5 4.5 4.5L19 7.5" />
+          </svg>
+        </motion.div>
+
+        <div className="space-y-1.5">
+          <h2 className="font-display text-[20px] font-extrabold leading-tight tracking-[-0.02em] text-text">
+            Anda sudah terkoneksi dengan bot Telegram Anda!
+          </h2>
+          <p className="text-[13px] leading-relaxed text-muted">
+            {connectedBot && connectedBot !== "bot" ? (
+              <>
+                <span className="font-mono font-semibold text-done-fg">@{connectedBot}</span> berhasil terhubung. Menutup otomatis dan menampilkan dashboard…
+              </>
+            ) : (
+              "Bot berhasil terhubung. Menutup otomatis dan menampilkan dashboard…"
+            )}
+          </p>
+        </div>
+
+        <div className="h-1.5 w-full max-w-[240px] overflow-hidden rounded-full bg-surface-2">
+          <motion.div
+            initial={{ scaleX: 0 }}
+            animate={{ scaleX: 1 }}
+            transition={{ duration: 1.55, ease: "easeInOut" }}
+            className="h-full origin-left rounded-full bg-done"
+          />
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+            if (standalone) void onAuthenticated();
+            else onClose?.();
+          }}
+          className="btn-primary min-h-10 cursor-pointer px-5 text-[13px] font-bold"
+        >
+          Buka Dashboard Sekarang →
+        </button>
+      </BezelCard>
+    );
+  }
 
   return (
     <BezelCard

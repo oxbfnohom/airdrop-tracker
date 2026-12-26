@@ -590,16 +590,11 @@ export default function Dashboard() {
                       </p>
                     </div>
 
-                    <div className="grid gap-2.5 sm:grid-cols-3">
+                    <div className="grid gap-2.5 sm:grid-cols-2">
                       <div className="rounded-[12px] border border-border bg-well/70 p-3">
                         <p className="font-mono text-[10px] uppercase tracking-wider text-faint">Sinyal Bersama</p>
                         <p className="mt-1 font-display text-[20px] font-extrabold text-accent-fg">{oppoCount} Peluang</p>
                         <p className="text-[11px] text-muted">Update otomatis dari 3 grup sumber</p>
-                      </div>
-                      <div className="rounded-[12px] border border-border bg-well/70 p-3">
-                        <p className="font-mono text-[10px] uppercase tracking-wider text-faint">Privasi Terpisah</p>
-                        <p className="mt-1 font-display text-[20px] font-extrabold text-done-fg">1 Workspace</p>
-                        <p className="text-[11px] text-muted">Data Anda tidak pernah tercampur</p>
                       </div>
                       <div className="rounded-[12px] border border-border bg-well/70 p-3">
                         <p className="font-mono text-[10px] uppercase tracking-wider text-faint">Buka di Mana Aja</p>
