@@ -367,11 +367,11 @@ export default function Dashboard() {
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <h1
               aria-label={TAB_TITLE[tab]}
-              className="font-display text-[28px] font-extrabold leading-none tracking-[-0.038em] text-text"
+              className="font-impact text-[34px] leading-none text-text"
             >
               <DecryptedText key={tab} text={TAB_TITLE[tab]} speed={28} />
             </h1>
-            <p className="text-[13px] font-medium text-muted">{statusLine}</p>
+            <p className="font-mono text-[12px] lowercase italic text-muted">{statusLine}</p>
           </div>
           <div className="flex items-center gap-2">
             {tab === "today" && oppoCount > 0 && (
@@ -573,30 +573,32 @@ export default function Dashboard() {
 
                 <AddProjectForm onAdded={load} onRequireAuth={() => openAuth("bot")} />
 
-                {/* Public Guest Onboarding Hero (100% Telegram Bot Only) */}
+                {/* Public Guest Onboarding Hero — blood-lang.org inspired type & voice */}
                 {isGuest && !refreshing && (
-                  <BezelCard tilt={false} glow="hero" coreClassName="hero-command-core space-y-4 p-5 sm:p-6">
-                    <div className="space-y-1.5">
-                      <p className="inline-flex items-center gap-2 rounded-full border border-accent/35 bg-accent/12 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-accent-fg">
+                  <BezelCard tilt={false} glow="hero" coreClassName="hero-command-core space-y-5 p-5 sm:p-7">
+                    <div className="space-y-3">
+                      <p className="inline-flex items-center gap-2 rounded-full border border-accent/35 bg-accent/10 px-2.5 py-0.5 font-mono text-[10px] font-medium lowercase tracking-[0.06em] text-accent-fg">
                         <span className="dot-live !size-[5.5px]" />
-                        Bot Telegram Gratis
+                        bot telegram · gratis
                       </p>
-                      <h2 className="font-display text-[22px] font-extrabold leading-tight tracking-[-0.035em] text-text sm:text-[26px]">
-                        Track Airdrop Tanpa Ribet
+                      <h2 className="font-impact text-[38px] leading-[0.98] text-text sm:text-[48px]">
+                        garap rapi. <span className="text-accent">tanpa ribet.</span>
                       </h2>
-                      <p className="text-[13px] text-muted">
-                        Cukup 1 bot Telegram. Tanpa Google, tanpa konek wallet.
+                      <p className="max-w-lg font-mono text-[13px] leading-relaxed text-muted">
+                        radar peluang dari <em className="text-text">3 grup telegram</em>. misi digabung otomatis.{" "}
+                        <span className="text-text font-semibold">tanpa google.</span>{" "}
+                        <span className="text-text font-semibold">tanpa wallet.</span> cukup bot lo.
                       </p>
                     </div>
 
-                    <div className="grid gap-2.5 sm:grid-cols-2">
-                      <div className="rounded-[12px] border border-border bg-well/70 px-3.5 py-2.5">
-                        <p className="font-mono text-[9.5px] uppercase tracking-wider text-faint">Peluang</p>
-                        <p className="mt-0.5 font-display text-[19px] font-extrabold text-accent-fg">{oppoCount} aktif</p>
+                    <div className="flex flex-wrap items-baseline gap-x-7 gap-y-2 border-y border-border/70 py-3">
+                      <div className="flex items-baseline gap-2">
+                        <span className="font-impact text-[30px] leading-none text-accent-fg tabular-nums">{oppoCount}</span>
+                        <span className="font-mono text-[11px] italic text-muted">peluang aktif.</span>
                       </div>
-                      <div className="rounded-[12px] border border-border bg-well/70 px-3.5 py-2.5">
-                        <p className="font-mono text-[9.5px] uppercase tracking-wider text-faint">Sinkron</p>
-                        <p className="mt-0.5 font-display text-[19px] font-extrabold text-text">HP &amp; Laptop</p>
+                      <div className="flex items-baseline gap-2">
+                        <span className="font-impact text-[30px] leading-none text-text">hp &amp; pc</span>
+                        <span className="font-mono text-[11px] italic text-muted">auto sync.</span>
                       </div>
                     </div>
 
@@ -604,24 +606,24 @@ export default function Dashboard() {
                       <button
                         type="button"
                         onClick={() => openAuth("bot")}
-                        className="btn-primary min-h-10 w-full justify-center px-5 text-[13px] font-bold sm:w-auto"
+                        className="btn-primary min-h-10 w-full justify-center px-5 font-mono text-[12.5px] font-bold lowercase sm:w-auto"
                       >
-                        Mulai via Telegram
+                        mulai pakai bot
                       </button>
                       <a
                         href="https://t.me/BotFather"
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="btn-secondary min-h-10 flex-1 justify-center px-4 text-[13px] font-semibold text-accent-fg hover:border-accent/50 sm:flex-none"
+                        className="btn-secondary min-h-10 flex-1 justify-center px-4 font-mono text-[12px] font-semibold lowercase text-accent-fg hover:border-accent/50 sm:flex-none"
                       >
-                        @BotFather ↗
+                        @botfather ↗
                       </a>
                       <button
                         type="button"
                         onClick={() => setTab("oppo")}
-                        className="btn-secondary min-h-10 flex-1 justify-center px-4 text-[13px] text-muted hover:text-text sm:flex-none"
+                        className="btn-secondary min-h-10 flex-1 justify-center px-4 font-mono text-[12px] lowercase text-muted hover:text-text sm:flex-none"
                       >
-                        {oppoCount} Peluang →
+                        peluang →
                       </button>
                     </div>
                   </BezelCard>

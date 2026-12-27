@@ -1,9 +1,15 @@
 import type { Metadata, Viewport } from "next";
-import { Bricolage_Grotesque, Manrope, JetBrains_Mono } from "next/font/google";
+import { Anton, Bricolage_Grotesque, Manrope, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { ToastProvider } from "@/components/ui/Toast";
 import { ThemeProvider } from "@/components/ThemeAmbient";
 import PWARegister from "@/components/PWARegister";
+
+const anton = Anton({
+  subsets: ["latin"],
+  weight: ["400"],
+  variable: "--font-anton",
+});
 
 const bricolage = Bricolage_Grotesque({
   subsets: ["latin"],
@@ -19,6 +25,7 @@ const manrope = Manrope({
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
+  style: ["normal", "italic"],
   weight: ["400", "500", "600", "700"],
   variable: "--font-jetbrains-mono",
 });
@@ -54,7 +61,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="id">
       <body
         data-theme="dark"
-        className={`${bricolage.variable} ${manrope.variable} ${jetbrainsMono.variable} antialiased bg-bg text-text`}
+        className={`${anton.variable} ${bricolage.variable} ${manrope.variable} ${jetbrainsMono.variable} antialiased bg-bg text-text`}
       >
         <ThemeProvider>
           <ToastProvider>{children}</ToastProvider>

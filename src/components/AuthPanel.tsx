@@ -484,16 +484,16 @@ export function AuthPanel({
         </motion.div>
 
         <div className="space-y-1.5">
-          <h2 className="font-display text-[20px] font-extrabold leading-tight tracking-[-0.02em] text-text">
-            Anda sudah terkoneksi dengan bot Telegram Anda!
+          <h2 className="font-impact text-[30px] leading-none text-text">
+            terkoneksi<span className="text-done">.</span>
           </h2>
-          <p className="text-[13px] leading-relaxed text-muted">
+          <p className="font-mono text-[12px] leading-relaxed text-muted">
             {connectedBot && connectedBot !== "bot" ? (
               <>
-                <span className="font-mono font-semibold text-done-fg">@{connectedBot}</span> berhasil terhubung. Menutup otomatis dan menampilkan dashboard…
+                anda sudah terkoneksi dengan bot telegram anda (<span className="font-semibold text-done-fg">@{connectedBot}</span>). <em className="text-faint">membuka dashboard…</em>
               </>
             ) : (
-              "Bot berhasil terhubung. Menutup otomatis dan menampilkan dashboard…"
+              <>anda sudah terkoneksi dengan bot telegram anda. <em className="text-faint">membuka dashboard…</em></>
             )}
           </p>
         </div>
@@ -534,13 +534,13 @@ export function AuthPanel({
         <div className="flex items-center gap-3">
           <BrandLogo size={42} />
           <div className="min-w-0">
-            <h2 className="font-display text-[19px] font-extrabold leading-tight tracking-[-0.03em] text-text">
-              {isAuthed ? "Workspace & Perangkat" : "Masuk dengan Bot Telegram"}
+            <h2 className="font-impact text-[26px] leading-none text-text">
+              {isAuthed ? "perangkat aktif." : "konek bot."}
             </h2>
-            <p className="mt-0.5 text-xs text-muted">
+            <p className="mt-1 font-mono text-[11px] italic text-muted">
               {isAuthed
-                ? `Aktif sebagai ${auth?.workspace?.label}`
-                : "Tanpa Google · Tanpa wallet"}
+                ? `${auth?.workspace?.label}`
+                : "tanpa google. tanpa wallet."}
             </p>
           </div>
         </div>
@@ -611,23 +611,19 @@ export function AuthPanel({
                     className="btn-primary flex min-h-10 w-full items-center justify-center gap-2 rounded-[12px] px-4 text-[13px] font-bold shadow-xs"
                   >
                     <IconTelegram size={15} />
-                    <span>Buka @BotFather ↗</span>
+                    <span>buka @botfather ↗</span>
                   </a>
 
-                  {/* Concise 4-Step Checklist */}
-                  <ol className="space-y-1.5 rounded-[12px] border border-border bg-well/75 px-3 py-2.5 text-[12px] leading-snug text-text">
-                    <li className="flex items-center gap-2">
-                      <span className="grid size-4.5 shrink-0 place-items-center rounded-[6px] bg-accent/15 font-mono text-[10px] font-bold text-accent-fg">
-                        1
-                      </span>
-                      <span className="min-w-0 flex-1">Buka @BotFather → tekan <strong>START</strong></span>
+                  {/* Concise 4-Step blood-lang Mono Checklist */}
+                  <ol className="space-y-1.5 rounded-[12px] border border-border bg-well/75 px-3 py-2.5 font-mono text-[11.5px] leading-snug text-text">
+                    <li className="flex items-center gap-2.5">
+                      <span className="text-[10px] font-bold text-accent-fg tabular-nums">01</span>
+                      <span className="min-w-0 flex-1 text-muted">buka <em className="text-text">@botfather</em>, tekan <strong className="text-text">start</strong>.</span>
                     </li>
-                    <li className="flex items-center gap-2">
-                      <span className="grid size-4.5 shrink-0 place-items-center rounded-[6px] bg-surface-2 font-mono text-[10px] font-bold text-text">
-                        2
-                      </span>
-                      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-                        <span>Kirim</span>
+                    <li className="flex items-center gap-2.5">
+                      <span className="text-[10px] font-bold text-faint tabular-nums">02</span>
+                      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-muted">
+                        <span>kirim</span>
                         <button
                           type="button"
                           onClick={() => void copyNewbotCommand()}
@@ -638,23 +634,19 @@ export function AuthPanel({
                               : "border-accent/40 bg-accent/10 text-accent-fg hover:border-accent/65"
                           }`}
                         >
-                          <span>{copiedNewbot ? "Tersalin" : "/newbot"}</span>
+                          <span>{copiedNewbot ? "tersalin" : "/newbot"}</span>
                           {copiedNewbot ? <IconCheck /> : <IconCopy />}
                         </button>
-                        <span>→ nama bebas &amp; akhiran <code className="font-mono text-accent-fg">bot</code></span>
+                        <span>, akhiran <em className="text-accent-fg">bot</em>.</span>
                       </span>
                     </li>
-                    <li className="flex items-center gap-2">
-                      <span className="grid size-4.5 shrink-0 place-items-center rounded-[6px] bg-surface-2 font-mono text-[10px] font-bold text-text">
-                        3
-                      </span>
-                      <span className="min-w-0 flex-1">Salin <strong>HTTP API Token</strong></span>
+                    <li className="flex items-center gap-2.5">
+                      <span className="text-[10px] font-bold text-faint tabular-nums">03</span>
+                      <span className="min-w-0 flex-1 text-muted">salin <strong className="text-text">http api token</strong>.</span>
                     </li>
-                    <li className="flex items-center gap-2">
-                      <span className="grid size-4.5 shrink-0 place-items-center rounded-[6px] bg-done/15 font-mono text-[10px] font-bold text-done-fg">
-                        4
-                      </span>
-                      <span className="min-w-0 flex-1">Tempel di bawah → <strong className="text-done-fg">Hubungkan</strong></span>
+                    <li className="flex items-center gap-2.5">
+                      <span className="text-[10px] font-bold text-done-fg tabular-nums">04</span>
+                      <span className="min-w-0 flex-1 text-muted">tempel &amp; klik <strong className="text-done-fg">masuk</strong>.</span>
                     </li>
                   </ol>
 
@@ -717,7 +709,7 @@ export function AuthPanel({
                       lineColor={isLight ? "#bfdbfe" : "#ffd2c4"}
                       className="min-h-10 w-full text-[13px]"
                     >
-                      {busy ? "Memverifikasi…" : "Hubungkan & Masuk"}
+                      {busy ? "memverifikasi…" : "hubungkan & masuk"}
                     </SpecularButton>
                   </form>
 
@@ -732,7 +724,7 @@ export function AuthPanel({
                       aria-expanded={previewOpen}
                       className="flex min-h-8 cursor-pointer items-center justify-between gap-1.5 rounded-[10px] border border-border bg-well/55 px-2.5 text-[11px] font-medium text-muted transition-colors hover:border-border-strong hover:text-text"
                     >
-                      <span>Contoh token</span>
+                      <span>contoh token</span>
                       <IconChevron open={previewOpen} />
                     </button>
                     <button
@@ -744,7 +736,7 @@ export function AuthPanel({
                       aria-expanded={faqOpen}
                       className="flex min-h-8 cursor-pointer items-center justify-between gap-1.5 rounded-[10px] border border-border bg-well/55 px-2.5 text-[11px] font-medium text-muted transition-colors hover:border-border-strong hover:text-text"
                     >
-                      <span>FAQ singkat</span>
+                      <span>faq singkat</span>
                       <IconChevron open={faqOpen} />
                     </button>
                   </div>

@@ -213,7 +213,7 @@ export default function Header({
         <div className="flex items-center gap-3 px-0.5">
           <BrandMark size={46} />
           <div className="min-w-0">
-            <p className="truncate font-display text-[16px] font-extrabold leading-none tracking-[-0.03em] text-text">
+            <p className="font-impact truncate text-[19px] leading-none text-text">
               Airdrop<span className="text-accent">Tracker</span>
             </p>
             <p className="mt-1 flex items-center gap-1.5 font-mono text-[10px] leading-snug text-faint">
@@ -461,7 +461,7 @@ export default function Header({
           <div className="flex min-w-0 items-center gap-2.5">
             <BrandMark size={38} />
             <div className="min-w-0">
-              <p className="truncate font-display text-[15.5px] font-extrabold leading-tight tracking-[-0.03em] text-text">
+              <p className="font-impact truncate text-[18px] leading-tight text-text">
                 Airdrop<span className="text-accent">Tracker</span>
               </p>
               <p className="mt-0.5 flex items-center gap-2.5 pl-0.5 font-mono text-[10.5px] leading-none text-faint">

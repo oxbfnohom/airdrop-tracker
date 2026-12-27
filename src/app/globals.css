@@ -241,6 +241,7 @@ body[data-theme='light'] {
   --color-tier-b: var(--tier-b);
   --color-tier-c: var(--tier-c);
 
+  --font-impact: var(--font-anton), var(--font-bricolage), system-ui, sans-serif;
   --font-display: var(--font-bricolage), var(--font-manrope), system-ui, sans-serif;
   --font-sans: var(--font-manrope), system-ui, -apple-system, sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
@@ -278,6 +279,14 @@ body[data-theme='light'] {
 
   .font-display {
     font-feature-settings: 'ss01' 1, 'salt' 1;
+  }
+
+  .font-impact {
+    font-family: var(--font-impact);
+    font-weight: 400;
+    letter-spacing: 0.018em;
+    line-height: 1.02;
+    text-transform: uppercase;
   }
 
   ::selection {
