@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_EXACT = ["/login", "/api/login", "/api/health"];
+const PUBLIC_EXACT = ["/login", "/api/login", "/api/health", "/maintenance"];
 const PUBLIC_PREFIX = ["/api/auth/", "/api/tg/webhook/"];
 
 async function expectedToken(): Promise<string> {
@@ -12,10 +12,31 @@ async function expectedToken(): Promise<string> {
 }
 
 export default async function proxy(req: NextRequest) {
+  const { pathname } = req.nextUrl;
+
+  // Toggleable public maintenance mode (set MAINTENANCE_MODE=1 in .env.local).
+  // Keeps /api/health, /api/tg/webhook/*, /api/cron/*, and static assets alive.
+  if (process.env.MAINTENANCE_MODE === "1") {
+    const keepOpen =
+      pathname === "/maintenance" ||
+      pathname === "/api/health" ||
+      pathname.startsWith("/api/tg/webhook/") ||
+      pathname.startsWith("/api/cron/");
+    if (!keepOpen) {
+      if (pathname.startsWith("/api/")) {
+        return NextResponse.json(
+          { error: "Sedang maintenance — kami sedang melakukan banyak perbaikan. Coba lagi nanti.", maintenance: true },
+          { status: 503 },
+        );
+      }
+      return NextResponse.rewrite(new URL("/maintenance", req.url), { status: 503 });
+    }
+    return NextResponse.next();
+  }
+
   const pin = process.env.APP_PIN;
   if (!pin) return NextResponse.next(); // auth disabled (local / public workspace mode)
 
-  const { pathname } = req.nextUrl;
   if (PUBLIC_EXACT.some((p) => pathname === p) || PUBLIC_PREFIX.some((p) => pathname.startsWith(p))) {
     return NextResponse.next();
   }
