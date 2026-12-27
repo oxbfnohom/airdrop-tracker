@@ -174,6 +174,7 @@ export function AuthPanel({
   const [pasteNotice, setPasteNotice] = useState("");
   const [copiedNewbot, setCopiedNewbot] = useState(false);
   const [guideExpanded, setGuideExpanded] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [faqOpen, setFaqOpen] = useState(false);
 
   // Bot pairing state
@@ -539,7 +540,7 @@ export function AuthPanel({
             <p className="mt-0.5 text-xs text-muted">
               {isAuthed
                 ? `Aktif sebagai ${auth?.workspace?.label}`
-                : "Tanpa Google · Tanpa konek wallet · 1× pasang"}
+                : "Tanpa Google · Tanpa wallet"}
             </p>
           </div>
         </div>
@@ -599,179 +600,69 @@ export function AuthPanel({
                 </button>
               )}
 
-              {/* Beginner-friendly 5-Step @BotFather Tutorial (always open for guests, collapsible when logged in) */}
+              {/* Compact @BotFather Setup (always visible for guests, collapsible when logged in) */}
               {showGuide && (
-                <div className="space-y-3.5">
+                <div className="space-y-3">
                   {/* Prominent Direct CTA to @BotFather */}
                   <a
                     href="https://t.me/BotFather"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="btn-primary flex min-h-11 w-full items-center justify-center gap-2 rounded-[12px] px-4 text-[13.5px] font-bold shadow-xs"
+                    className="btn-primary flex min-h-10 w-full items-center justify-center gap-2 rounded-[12px] px-4 text-[13px] font-bold shadow-xs"
                   >
-                    <IconTelegram size={16} />
-                    <span>Buka @BotFather di Telegram ↗</span>
+                    <IconTelegram size={15} />
+                    <span>Buka @BotFather ↗</span>
                   </a>
 
-                  {/* 5 Crystal-Clear Indonesian Steps */}
-                  <div className="rounded-[13px] border border-border bg-well/75 p-3.5">
-                    <div className="mb-2.5 flex items-center justify-between gap-2">
-                      <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">
-                        Panduan Pemula (5 Langkah · ±1 Menit)
-                      </p>
-                      <span className="shrink-0 rounded-full border border-done/35 bg-done/12 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-done-fg">
-                        Gratis
+                  {/* Concise 4-Step Checklist */}
+                  <ol className="space-y-1.5 rounded-[12px] border border-border bg-well/75 px-3 py-2.5 text-[12px] leading-snug text-text">
+                    <li className="flex items-center gap-2">
+                      <span className="grid size-4.5 shrink-0 place-items-center rounded-[6px] bg-accent/15 font-mono text-[10px] font-bold text-accent-fg">
+                        1
                       </span>
-                    </div>
-
-                    <ol className="space-y-2.5 text-[12.5px] leading-snug text-text">
-                      {/* Step 1 */}
-                      <li className="flex items-start gap-2.5">
-                        <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-[7px] bg-accent/15 font-mono text-[10.5px] font-bold text-accent-fg ring-1 ring-inset ring-accent/35">
-                          1
-                        </span>
-                        <p className="min-w-0 flex-1">
-                          Tekan <strong className="font-semibold">Buka @BotFather</strong> di atas → lalu tekan tombol{" "}
-                          <strong className="font-semibold text-accent-fg">START</strong> di Telegram.
-                        </p>
-                      </li>
-
-                      {/* Step 2 */}
-                      <li className="flex items-start gap-2.5 border-t border-border/60 pt-2.5">
-                        <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-[7px] bg-surface-2 font-mono text-[10.5px] font-bold text-text ring-1 ring-inset ring-border-strong">
-                          2
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <span>Klik tombol </span>
-                          <button
-                            type="button"
-                            onClick={() => void copyNewbotCommand()}
-                            title="Salin /newbot"
-                            className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-1.5 py-0.5 align-middle font-mono text-[11px] font-semibold transition-colors ${
-                              copiedNewbot
-                                ? "border-done/45 bg-done/15 text-done-fg"
-                                : "border-accent/40 bg-accent/10 text-accent-fg hover:border-accent/65 hover:bg-accent/18"
-                            }`}
-                          >
-                            <span>{copiedNewbot ? "Tersalin!" : "Salin /newbot"}</span>
-                            {copiedNewbot ? <IconCheck /> : <IconCopy />}
-                          </button>
-                          <span> → tempel &amp; kirim ke </span>
-                          <span className="font-mono text-[11.5px] font-semibold text-text">@BotFather</span>.
-                        </div>
-                      </li>
-
-                      {/* Step 3 */}
-                      <li className="flex items-start gap-2.5 border-t border-border/60 pt-2.5">
-                        <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-[7px] bg-surface-2 font-mono text-[10.5px] font-bold text-text ring-1 ring-inset ring-border-strong">
-                          3
-                        </span>
-                        <p className="min-w-0 flex-1">
-                          Ketik <strong className="font-semibold">nama bebas</strong> (contoh:{" "}
-                          <code className="rounded bg-surface-2 px-1 py-0.5 font-mono text-[11px] text-text">
-                            Airdrop Saya
-                          </code>
-                          ), lalu ketik <strong className="font-semibold">username berakhiran</strong>{" "}
-                          <code className="rounded bg-surface-2 px-1 py-0.5 font-mono text-[11px] text-accent-fg">
-                            bot
-                          </code>{" "}
-                          (contoh:{" "}
-                          <code className="break-all rounded bg-surface-2 px-1 py-0.5 font-mono text-[11px] text-text">
-                            airdropsaya_bot
-                          </code>
-                          ).
-                        </p>
-                      </li>
-
-                      {/* Step 4 */}
-                      <li className="flex items-start gap-2.5 border-t border-border/60 pt-2.5">
-                        <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-[7px] bg-surface-2 font-mono text-[10.5px] font-bold text-text ring-1 ring-inset ring-border-strong">
-                          4
-                        </span>
-                        <p className="min-w-0 flex-1">
-                          Di balasan <span className="font-mono text-[11.5px] font-semibold">@BotFather</span>,{" "}
-                          <strong className="font-semibold">salin kode panjang</strong> di bawah{" "}
-                          <em className="text-muted">&ldquo;Use this token to access the HTTP API&rdquo;</em>{" "}
-                          <span className="font-mono text-[11px] text-faint">(format: 123456789:AAH...)</span>.
-                        </p>
-                      </li>
-
-                      {/* Step 5 */}
-                      <li className="flex items-start gap-2.5 border-t border-border/60 pt-2.5">
-                        <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-[7px] bg-done/15 font-mono text-[10.5px] font-bold text-done-fg ring-1 ring-inset ring-done/35">
-                          5
-                        </span>
-                        <p className="min-w-0 flex-1">
-                          Kembali ke sini → klik <strong className="font-semibold">Tempel</strong> → klik{" "}
-                          <strong className="font-semibold text-done-fg">Hubungkan &amp; Masuk</strong> → selesai!
-                        </p>
-                      </li>
-                    </ol>
-                  </div>
-
-                  {/* Visual Mock Preview Card: Contoh balasan @BotFather */}
-                  <div className="rounded-[13px] border border-border-strong/70 bg-surface-2/60 p-3">
-                    <div className="mb-2 flex items-center justify-between gap-2">
-                      <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.11em] text-muted">
-                        Contoh balasan @BotFather
+                      <span className="min-w-0 flex-1">Buka @BotFather → tekan <strong>START</strong></span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <span className="grid size-4.5 shrink-0 place-items-center rounded-[6px] bg-surface-2 font-mono text-[10px] font-bold text-text">
+                        2
                       </span>
-                      <span className="shrink-0 rounded-full border border-border-strong bg-surface px-2 py-0.5 font-mono text-[9.5px] font-medium text-faint">
-                        Ilustrasi (token palsu)
-                      </span>
-                    </div>
-
-                    <div className="rounded-[11px] border border-border bg-surface p-3 shadow-xs">
-                      <div className="mb-1.5 flex items-center gap-1.5">
-                        <span className="grid size-5 shrink-0 place-items-center rounded-full bg-accent/15 text-accent-fg">
-                          <IconTelegram size={11} />
-                        </span>
-                        <span className="text-[11.5px] font-bold text-accent-fg">BotFather</span>
-                        <span
-                          aria-label="Verified"
-                          className="inline-flex size-3.5 items-center justify-center rounded-full bg-accent text-[8px] font-bold text-primary-fg"
+                      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                        <span>Kirim</span>
+                        <button
+                          type="button"
+                          onClick={() => void copyNewbotCommand()}
+                          title="Salin /newbot"
+                          className={`inline-flex cursor-pointer items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10.5px] font-semibold transition-colors ${
+                            copiedNewbot
+                              ? "border-done/45 bg-done/15 text-done-fg"
+                              : "border-accent/40 bg-accent/10 text-accent-fg hover:border-accent/65"
+                          }`}
                         >
-                          ✓
-                        </span>
-                      </div>
-
-                      <p className="text-[11.5px] leading-relaxed text-muted">
-                        Done! Congratulations on your new bot. You will find it at{" "}
-                        <span className="text-accent-fg">t.me/airdropsaya_bot</span>.
-                      </p>
-                      <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted">
-                        Use this token to access the HTTP API:
-                      </p>
-
-                      {/* Highlighted Fake Placeholder Token */}
-                      <div className="mt-1.5 flex flex-col gap-1.5 rounded-[9px] border-2 border-dashed border-done/60 bg-done/10 px-2.5 py-2">
-                        <div className="flex flex-wrap items-center justify-between gap-1.5">
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-[0.06em] ${
-                              isLight ? "bg-[#047857] text-white" : "bg-done text-[#052e22]"
-                            }`}
-                          >
-                            ← Salin bagian ini
-                          </span>
-                          <span className="font-mono text-[9.5px] font-medium text-done-fg">
-                            (contoh, bukan asli)
-                          </span>
-                        </div>
-                        <code className="break-all font-mono text-[11px] font-semibold leading-snug text-text select-none">
-                          {EXAMPLE_PLACEHOLDER_TOKEN}
-                        </code>
-                      </div>
-
-                      <p className="mt-1.5 text-[10.5px] text-faint">
-                        Keep your token secure and store it safely.
-                      </p>
-                    </div>
-                  </div>
+                          <span>{copiedNewbot ? "Tersalin" : "/newbot"}</span>
+                          {copiedNewbot ? <IconCheck /> : <IconCopy />}
+                        </button>
+                        <span>→ nama bebas &amp; akhiran <code className="font-mono text-accent-fg">bot</code></span>
+                      </span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <span className="grid size-4.5 shrink-0 place-items-center rounded-[6px] bg-surface-2 font-mono text-[10px] font-bold text-text">
+                        3
+                      </span>
+                      <span className="min-w-0 flex-1">Salin <strong>HTTP API Token</strong></span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <span className="grid size-4.5 shrink-0 place-items-center rounded-[6px] bg-done/15 font-mono text-[10px] font-bold text-done-fg">
+                        4
+                      </span>
+                      <span className="min-w-0 flex-1">Tempel di bawah → <strong className="text-done-fg">Hubungkan</strong></span>
+                    </li>
+                  </ol>
 
                   {/* Token Form */}
                   <form onSubmit={startBotPair} className="space-y-2.5">
                     <div className="space-y-1.5">
                       <label htmlFor="bot-token-input" className="block font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-faint">
-                        Tempel HTTP API Token Anda di Sini
+                        HTTP API Token
                       </label>
                       <div
                         className={`flex items-center gap-1.5 rounded-[12px] border bg-well px-1.5 py-1 transition-colors focus-within:border-accent/65 ${
@@ -815,7 +706,7 @@ export function AuthPanel({
 
                       <p className="flex items-center gap-1.5 font-mono text-[10px] text-faint">
                         <IconLock />
-                        <span>Token dienkripsi AES-256-GCM · Tidak pernah ditampilkan ulang</span>
+                        <span>Terenkripsi AES-256-GCM</span>
                       </p>
                     </div>
 
@@ -826,67 +717,79 @@ export function AuthPanel({
                       lineColor={isLight ? "#bfdbfe" : "#ffd2c4"}
                       className="min-h-10 w-full text-[13px]"
                     >
-                      {busy ? "Memverifikasi token…" : "Hubungkan & Masuk"}
+                      {busy ? "Memverifikasi…" : "Hubungkan & Masuk"}
                     </SpecularButton>
                   </form>
 
-                  {/* Collapsible Beginner FAQ */}
-                  <div className="rounded-[12px] border border-border bg-well/55">
+                  {/* Collapsible Helpers Row: Contoh Token & FAQ */}
+                  <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={() => setFaqOpen((v) => !v)}
-                      aria-expanded={faqOpen}
-                      className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-[12px] font-semibold text-muted transition-colors hover:text-text"
+                      onClick={() => {
+                        setPreviewOpen((v) => !v);
+                        if (!previewOpen) setFaqOpen(false);
+                      }}
+                      aria-expanded={previewOpen}
+                      className="flex min-h-8 cursor-pointer items-center justify-between gap-1.5 rounded-[10px] border border-border bg-well/55 px-2.5 text-[11px] font-medium text-muted transition-colors hover:border-border-strong hover:text-text"
                     >
-                      <span>Bingung? Klik di sini (FAQ pemula)</span>
+                      <span>Contoh token</span>
+                      <IconChevron open={previewOpen} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFaqOpen((v) => !v);
+                        if (!faqOpen) setPreviewOpen(false);
+                      }}
+                      aria-expanded={faqOpen}
+                      className="flex min-h-8 cursor-pointer items-center justify-between gap-1.5 rounded-[10px] border border-border bg-well/55 px-2.5 text-[11px] font-medium text-muted transition-colors hover:border-border-strong hover:text-text"
+                    >
+                      <span>FAQ singkat</span>
                       <IconChevron open={faqOpen} />
                     </button>
-                    <AnimatePresence initial={false}>
-                      {faqOpen && (
-                        <motion.div
-                          initial={{ height: 0, opacity: 0 }}
-                          animate={{ height: "auto", opacity: 1 }}
-                          exit={{ height: 0, opacity: 0 }}
-                          transition={{ duration: 0.2 }}
-                          className="overflow-hidden"
-                        >
-                          <div className="space-y-2.5 border-t border-border/70 px-3 py-3 text-[11.5px] leading-relaxed text-muted">
-                            <div>
-                              <p className="font-semibold text-text">1. Username sudah dipakai orang lain?</p>
-                              <p className="mt-0.5">
-                                Tambahkan angka atau kata unik di belakangnya, misalnya{" "}
-                                <code className="rounded bg-surface-2 px-1 py-0.5 font-mono text-[10.5px] text-text">
-                                  airdropsaya2026_bot
-                                </code>{" "}
-                                atau{" "}
-                                <code className="rounded bg-surface-2 px-1 py-0.5 font-mono text-[10.5px] text-text">
-                                  budi_airdrop_bot
-                                </code>
-                                . Wajib diakhiri kata <code className="font-mono text-accent-fg">bot</code>.
-                              </p>
-                            </div>
-                            <div className="border-t border-border/50 pt-2">
-                              <p className="font-semibold text-text">2. Token ditolak atau ada spasi?</p>
-                              <p className="mt-0.5">
-                                Pastikan Anda menyalin <strong className="text-text">seluruh kode token</strong> (angka + tanda{" "}
-                                <code className="font-mono text-text">:</code> + huruf/angka panjang), bukan{" "}
-                                <code className="font-mono text-text">@username</code> atau link{" "}
-                                <code className="font-mono text-text">t.me/...</code>. Spasi atau tanda kutip di ujung otomatis kami bersihkan.
-                              </p>
-                            </div>
-                            <div className="border-t border-border/50 pt-2">
-                              <p className="font-semibold text-text">3. Apakah aman memakai Bot Telegram?</p>
-                              <p className="mt-0.5">
-                                <strong className="text-done-fg">100% aman.</strong> Token Anda disimpan terenkripsi{" "}
-                                <strong className="text-text">AES-256-GCM</strong> dan tidak pernah ditampilkan kembali. Kami{" "}
-                                <strong className="text-text">tidak meminta</strong> password Telegram, akun Google, seed phrase, ataupun akses wallet Anda.
-                              </p>
-                            </div>
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
                   </div>
+
+                  <AnimatePresence initial={false}>
+                    {previewOpen && (
+                      <motion.div
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: "auto", opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        transition={{ duration: 0.18 }}
+                        className="overflow-hidden"
+                      >
+                        <div className="rounded-[12px] border border-border bg-surface p-3 text-[11px] shadow-xs">
+                          <p className="text-muted">Use this token to access the HTTP API:</p>
+                          <code className="mt-1.5 block break-all rounded-[8px] border border-dashed border-done/55 bg-done/10 px-2 py-1.5 font-mono text-[10.5px] font-semibold text-text select-none">
+                            {EXAMPLE_PLACEHOLDER_TOKEN}
+                          </code>
+                          <p className="mt-1 font-mono text-[9.5px] text-faint">Ilustrasi saja — bukan token asli.</p>
+                        </div>
+                      </motion.div>
+                    )}
+
+                    {faqOpen && (
+                      <motion.div
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: "auto", opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        transition={{ duration: 0.18 }}
+                        className="overflow-hidden"
+                      >
+                        <div className="space-y-2 rounded-[12px] border border-border bg-well/65 p-3 text-[11.5px] leading-snug text-muted">
+                          <p>
+                            <strong className="text-text">Username dipakai?</strong> Tambah angka, wajib akhiran <code className="font-mono text-accent-fg">bot</code>.
+                          </p>
+                          <p>
+                            <strong className="text-text">Token ditolak?</strong> Salin kode penuh (<code className="font-mono text-text">angka:huruf</code>), bukan <code className="font-mono text-text">@username</code>.
+                          </p>
+                          <p>
+                            <strong className="text-text">Aman?</strong> Ya — tanpa password, tanpa Google, tanpa wallet.
+                          </p>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               )}
             </>
@@ -955,19 +858,8 @@ export function AuthPanel({
       {/* TAB 2: PERANGKAT LAIN (MAGIC LINK + 6-DIGIT PAIR CODE) */}
       {tab === "device" && (
         <div className="space-y-3">
-          <p className="text-[11.5px] leading-relaxed text-muted">
-            Khusus kalau bot lo sudah terhubung di perangkat lain. Pengguna baru cukup pakai tab{" "}
-            <button
-              type="button"
-              onClick={() => {
-                setTab("bot");
-                setErr("");
-              }}
-              className="cursor-pointer font-semibold text-accent-fg underline-offset-2 hover:underline"
-            >
-              Bot Telegram
-            </button>
-            .
+          <p className="text-[11px] text-faint">
+            Sudah login di perangkat lain? Gunakan Magic Link atau kode 6 digit.
           </p>
 
           {/* Magic Link */}

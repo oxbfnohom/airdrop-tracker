@@ -576,40 +576,37 @@ export default function Dashboard() {
                 {/* Public Guest Onboarding Hero (100% Telegram Bot Only) */}
                 {isGuest && !refreshing && (
                   <BezelCard tilt={false} glow="hero" coreClassName="hero-command-core space-y-4 p-5 sm:p-6">
-                    <div className="space-y-2">
+                    <div className="space-y-1.5">
                       <p className="inline-flex items-center gap-2 rounded-full border border-accent/35 bg-accent/12 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-accent-fg">
                         <span className="dot-live !size-[5.5px]" />
-                        Gratis · Pemula-Friendly · Pakai Bot Telegram
+                        Bot Telegram Gratis
                       </p>
-                      <h2 className="font-display text-[22px] font-extrabold leading-tight tracking-[-0.035em] text-text sm:text-[28px]">
-                        Catat Semua Airdrop, Progres Tersimpan Permanen
+                      <h2 className="font-display text-[22px] font-extrabold leading-tight tracking-[-0.035em] text-text sm:text-[26px]">
+                        Track Airdrop Tanpa Ribet
                       </h2>
-                      <p className="max-w-xl text-[13.5px] leading-relaxed text-muted">
-                        Tidak perlu login Google dan tidak perlu konek wallet. Cukup buat 1{" "}
-                        <strong className="text-text">Bot Telegram gratis</strong> (±1 menit) — panduan langkah demi langkah sudah kami siapkan supaya semua ceklis, streak, &amp; link Anda tersimpan aman.
+                      <p className="text-[13px] text-muted">
+                        Cukup 1 bot Telegram. Tanpa Google, tanpa konek wallet.
                       </p>
                     </div>
 
                     <div className="grid gap-2.5 sm:grid-cols-2">
-                      <div className="rounded-[12px] border border-border bg-well/70 p-3">
-                        <p className="font-mono text-[10px] uppercase tracking-wider text-faint">Sinyal Bersama</p>
-                        <p className="mt-1 font-display text-[20px] font-extrabold text-accent-fg">{oppoCount} Peluang</p>
-                        <p className="text-[11px] text-muted">Update otomatis dari 3 grup sumber</p>
+                      <div className="rounded-[12px] border border-border bg-well/70 px-3.5 py-2.5">
+                        <p className="font-mono text-[9.5px] uppercase tracking-wider text-faint">Peluang</p>
+                        <p className="mt-0.5 font-display text-[19px] font-extrabold text-accent-fg">{oppoCount} aktif</p>
                       </div>
-                      <div className="rounded-[12px] border border-border bg-well/70 p-3">
-                        <p className="font-mono text-[10px] uppercase tracking-wider text-faint">Buka di Mana Aja</p>
-                        <p className="mt-1 font-display text-[20px] font-extrabold text-text">HP &amp; Laptop</p>
-                        <p className="text-[11px] text-muted">Sinkron via Magic Link &amp; kode 6 digit</p>
+                      <div className="rounded-[12px] border border-border bg-well/70 px-3.5 py-2.5">
+                        <p className="font-mono text-[9.5px] uppercase tracking-wider text-faint">Sinkron</p>
+                        <p className="mt-0.5 font-display text-[19px] font-extrabold text-text">HP &amp; Laptop</p>
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => openAuth("bot")}
                         className="btn-primary min-h-10 w-full justify-center px-5 text-[13px] font-bold sm:w-auto"
                       >
-                        Mulai dengan Bot Telegram (Gratis)
+                        Mulai via Telegram
                       </button>
                       <a
                         href="https://t.me/BotFather"
@@ -617,22 +614,16 @@ export default function Dashboard() {
                         rel="noopener noreferrer"
                         className="btn-secondary min-h-10 flex-1 justify-center px-4 text-[13px] font-semibold text-accent-fg hover:border-accent/50 sm:flex-none"
                       >
-                        Buka @BotFather ↗
+                        @BotFather ↗
                       </a>
                       <button
                         type="button"
                         onClick={() => setTab("oppo")}
                         className="btn-secondary min-h-10 flex-1 justify-center px-4 text-[13px] text-muted hover:text-text sm:flex-none"
                       >
-                        Intip {oppoCount} Peluang →
+                        {oppoCount} Peluang →
                       </button>
                     </div>
-                    <p className="text-[11.5px] leading-relaxed text-faint">
-                      <strong className="font-semibold text-muted">Cara cepat:</strong>{" "}
-                      <span className="text-muted">1.</span> Buka @BotFather &amp; kirim <code className="rounded bg-surface-2 px-1 py-0.5 font-mono text-[10.5px] text-text">/newbot</code> →{" "}
-                      <span className="text-muted">2.</span> Salin HTTP API Token →{" "}
-                      <span className="text-muted">3.</span> Tempel &amp; klik <strong className="text-muted">START</strong>.
-                    </p>
                   </BezelCard>
                 )}
 

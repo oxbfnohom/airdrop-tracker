@@ -226,8 +226,8 @@ function TgUserSection() {
 
   return (
     <Section
-      title="Monitor grup komunitas (3 grup terkunci)"
-      desc="Bot & userbot dikunci ketat hanya membaca 3 grup sumber di bawah. Chat pribadi & grup lain tidak pernah masuk."
+      title="Monitor 3 grup sumber"
+      desc="Terkunci hanya pada 3 grup resmi."
     >
       {lockedGroupsCard}
       {state?.loggedIn ? (

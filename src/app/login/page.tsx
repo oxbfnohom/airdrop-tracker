@@ -28,8 +28,8 @@ export default function LoginPage() {
         <h1 className="font-display text-[26px] font-extrabold leading-[1.15] tracking-[-0.04em] text-text sm:text-[34px]">
           Masuk Mudah dengan <span className="text-accent">Bot Telegram</span>
         </h1>
-        <p className="max-w-md text-[13px] leading-relaxed text-muted sm:text-[14px]">
-          Cukup 1× setup gratis (±1 menit). Semua progres, ceklis, dan streak Anda tersimpan aman di server.
+        <p className="max-w-md text-[13px] text-muted">
+          1× pasang gratis. Progres &amp; streak tersimpan otomatis.
         </p>
         <div className="flex flex-wrap items-center justify-center gap-2">
           {TRUST_CHIPS.map((chip) => (
