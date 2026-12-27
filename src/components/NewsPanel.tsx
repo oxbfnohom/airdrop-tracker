@@ -15,16 +15,27 @@ import ShinyText from "./reactbits/ShinyText";
 import WarmTooltip from "./reactbits/WarmTooltip";
 import PrecisionMeter from "./PrecisionMeter";
 
+interface NewsSourceRef {
+  group: string;
+  username?: string;
+  link: string;
+  date?: string;
+}
+
 interface NewsItem {
   id: number;
   project_id: number | null;
   project_name: string | null;
   source: string;
+  sources?: NewsSourceRef[];
   title: string;
   body?: string;
   url: string;
+  action_url?: string;
   category: string;
   important: number;
+  reactions?: number;
+  replies?: number;
   day: string;
   created_at: string;
 }
@@ -38,6 +49,8 @@ const CAT_TONE: Record<string, "warn" | "danger" | "accent" | "done" | "neutral"
   deadline: "warn",
   tokenomics: "accent",
   funding: "accent",
+  waitlist: "accent",
+  testnet: "accent",
   other: "neutral",
 };
 
@@ -50,6 +63,8 @@ const CAT_RAIL: Record<string, string> = {
   deadline: "var(--warn)",
   tokenomics: "var(--accent)",
   funding: "var(--accent)",
+  waitlist: "var(--cat-waitlist)",
+  testnet: "var(--tier-b)",
   other: "var(--border-strong)",
 };
 
@@ -82,44 +97,40 @@ function stripUrls(s: string): string {
   return s.replace(/https?:\/\/\S+/g, "").replace(/[ \t]+/g, " ").trim();
 }
 
-/** Pisahkan pesan Telegram mentah menjadi headline tegas + cuplikan isi bersih tanpa duplikasi. */
-function parseEditorial(rawTitle: string, rawBody?: string): { headline: string; snippet: string } {
-  const fullSource = rawBody && rawBody.trim().length > rawTitle.trim().length ? rawBody : rawTitle;
-  const lines = fullSource
+/** Pisahkan pesan Telegram asli menjadi headline tegas + isi pembahasan utuh (tanpa menghilangkan info penting). */
+function parseEditorial(rawTitle: string, rawBody?: string): { headline: string; fullBody: string } {
+  const cleanTitle = stripUrls(rawTitle).replace(/[ \t]+/g, " ").trim();
+  const body = (rawBody ?? "").trim();
+  if (!body) {
+    return { headline: cleanTitle || "Info grup Telegram", fullBody: "" };
+  }
+  const lines = body
     .split(/\r?\n/)
-    .map((l) => stripUrls(l))
-    .filter(Boolean);
+    .map((l) => l.trimEnd());
+  const firstIdx = lines.findIndex((l) => l.trim().length > 0);
+  const firstRaw = firstIdx >= 0 ? lines[firstIdx].trim() : "";
+  const firstClean = stripUrls(firstRaw);
+  const headline =
+    cleanTitle || (firstClean.length > 130 ? `${firstClean.slice(0, 127)}…` : firstClean) || "Info grup Telegram";
 
-  let headline = lines[0] ?? "";
-  let rest = lines.slice(1).join(" · ");
-
-  // Jika baris pertama terlalu panjang (>118 char), potong rapi di batas kata
-  if (headline.length > 118) {
-    const cut = headline.slice(0, 114).replace(/\s+\S*$/, "");
-    const tail = headline.slice(cut.length).trim();
-    headline = `${cut}…`;
-    rest = [tail, rest].filter(Boolean).join(" · ");
-  }
-
-  // Jika rawBody tidak dipakai sebagai fullSource tetapi punya tambahan info unik, sertakan
-  if (fullSource !== rawBody && rawBody) {
-    const cleanBody = stripUrls(rawBody.replace(/\r?\n+/g, " · "));
-    const headKey = headline.replace(/…$/, "").toLowerCase().slice(0, 28);
-    if (cleanBody && headKey && !cleanBody.toLowerCase().includes(headKey)) {
-      rest = [rest, cleanBody].filter(Boolean).join(" · ");
-    }
-  }
+  // Hilangkan baris pertama saja jika identik dengan headline agar tidak dobel, sisanya tampilkan apa adanya
+  const restLines = firstIdx >= 0 ? lines.slice(firstIdx + 1) : lines;
+  const fullBody = restLines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 
   return {
-    headline: headline || "Pesan tautan sumber",
-    snippet: rest,
+    headline,
+    fullBody: fullBody || (firstRaw !== headline ? firstRaw : ""),
   };
 }
 
 function NewsCard({ item, showProject = true }: { item: NewsItem; showProject?: boolean }) {
   const [expanded, setExpanded] = useState(false);
-  const { headline, snippet } = useMemo(() => parseEditorial(item.title, item.body), [item.title, item.body]);
-  const src = useMemo(() => cleanSourceName(item.source), [item.source]);
+  const { headline, fullBody } = useMemo(() => parseEditorial(item.title, item.body), [item.title, item.body]);
+  const fallbackSrc = useMemo(() => cleanSourceName(item.source), [item.source]);
+  const groupSources = useMemo<NewsSourceRef[]>(() => {
+    if (item.sources && item.sources.length > 0) return item.sources;
+    return [{ group: fallbackSrc.name, link: item.url }];
+  }, [item.sources, fallbackSrc.name, item.url]);
   const isCritical = ACTIONABLE_CATS.has(item.category);
   const isImportant = item.important === 1 || isCritical;
   const railColor = isCritical
@@ -127,6 +138,8 @@ function NewsCard({ item, showProject = true }: { item: NewsItem; showProject?: 
     : item.important === 1
       ? "var(--warn)"
       : CAT_RAIL[item.category] ?? "var(--border-strong)";
+
+  const hasLongBody = fullBody.length > 160 || fullBody.split("\n").length > 3;
 
   return (
     <BezelCard
@@ -164,7 +177,7 @@ function NewsCard({ item, showProject = true }: { item: NewsItem; showProject?: 
 
           {showProject && item.project_name && (
             item.project_id ? (
-              <WarmTooltip content={`Buka halaman detail ${item.project_name}`}>
+              <WarmTooltip content={`Buka detail ${item.project_name}`}>
                 <a
                   href={`/project?id=${item.project_id}`}
                   className="max-w-[190px] truncate rounded-full border border-border bg-surface-2 px-2 py-0.5 font-mono text-[10px] font-medium text-text transition-colors hover:border-accent/50 hover:text-accent-fg"
@@ -186,12 +199,20 @@ function NewsCard({ item, showProject = true }: { item: NewsItem; showProject?: 
           )}
         </div>
 
-        <WarmTooltip content={`Waktu tercatat: ${item.day}`}>
-          <span className="shrink-0 font-mono text-[10.5px] text-faint">{timeAgo(item.day)}</span>
-        </WarmTooltip>
+        <div className="flex shrink-0 items-center gap-2 font-mono text-[10px] text-faint">
+          {Boolean(item.replies) && (
+            <span title="Komentar di grup Telegram">💬 {item.replies}</span>
+          )}
+          {Boolean(item.reactions) && (
+            <span title="Reaksi di grup Telegram">🔥 {item.reactions}</span>
+          )}
+          <WarmTooltip content={`Waktu: ${item.day}`}>
+            <span>{timeAgo(item.day)}</span>
+          </WarmTooltip>
+        </div>
       </div>
 
-      {/* Editorial headline */}
+      {/* Headline linking to original Telegram post */}
       <a
         href={item.url}
         target="_blank"
@@ -204,38 +225,71 @@ function NewsCard({ item, showProject = true }: { item: NewsItem; showProject?: 
         </span>
       </a>
 
-      {/* Expandable body snippet */}
-      {snippet && (
+      {/* Original Telegram group discussion body */}
+      {fullBody && (
         <div className="mt-1.5">
-          <p className={`break-words text-[12px] leading-relaxed text-muted ${expanded ? "" : "line-clamp-2"}`}>
-            {snippet}
+          <p
+            className={`whitespace-pre-line break-words font-mono text-[11.5px] leading-relaxed text-muted ${
+              expanded ? "" : "line-clamp-3"
+            }`}
+          >
+            {fullBody}
           </p>
-          {snippet.length > 125 && (
+          {hasLongBody && (
             <button
               type="button"
               onClick={() => setExpanded((v) => !v)}
               className="mt-1 cursor-pointer font-mono text-[10.5px] font-medium text-accent hover:underline"
             >
-              {expanded ? "Ringkas ↑" : "Baca penuh ↓"}
+              {expanded ? "ringkas ↑" : "baca pembahasan penuh ↓"}
             </button>
           )}
         </div>
       )}
 
-      {/* Source footer */}
-      <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-border/70 pt-2 font-mono text-[10px] text-faint">
-        <span className="rounded bg-well px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-muted">
-          {src.kind}
-        </span>
-        <span className="min-w-0 truncate">{src.name}</span>
+      {/* Clickable Telegram Group Source Pills + Project Action Link */}
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-border/70 pt-2 font-mono text-[10px]">
+        <span className="text-[9.5px] uppercase tracking-wider text-faint">sumber:</span>
+        {groupSources.map((s) => (
+          <a
+            key={`${s.group}-${s.link}`}
+            href={s.link}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 rounded-full border border-border bg-well px-2 py-0.5 text-[10px] font-medium text-muted transition-colors hover:border-accent/50 hover:text-accent-fg"
+            title={`Buka pembahasan asli di ${s.group}`}
+          >
+            <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
+            <span>{s.group}</span>
+            <span className="text-faint">↗</span>
+          </a>
+        ))}
+        {item.action_url && item.action_url !== item.url && (
+          <a
+            href={item.action_url}
+            target="_blank"
+            rel="noreferrer"
+            className="ml-auto inline-flex items-center gap-1 rounded-full border border-done/35 bg-done/10 px-2 py-0.5 text-[10px] font-semibold text-done-fg transition-colors hover:border-done/60"
+          >
+            <span>link garapan</span>
+            <span>↗</span>
+          </a>
+        )}
       </div>
     </BezelCard>
   );
 }
 
-export default function NewsPanel({ isAdmin = false }: { isAdmin?: boolean }) {
+export default function NewsPanel({
+  isAdmin = false,
+  isAuthed = false,
+}: {
+  isAdmin?: boolean;
+  isAuthed?: boolean;
+}) {
   const { theme } = useTheme();
   const isLight = theme === "light";
+  const [scope, setScope] = useState<"public" | "mine">("public");
   const [items, setItems] = useState<NewsItem[]>([]);
   const [nowMs, setNowMs] = useState<number>(0);
   const [loading, setLoading] = useState(true);
@@ -251,7 +305,7 @@ export default function NewsPanel({ isAdmin = false }: { isAdmin?: boolean }) {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/news");
+      const res = await fetch(`/api/news?scope=${scope}`);
       if (!res.ok) return;
       const data = await res.json();
       setItems(data.items ?? []);
@@ -261,7 +315,7 @@ export default function NewsPanel({ isAdmin = false }: { isAdmin?: boolean }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [scope]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- polling client-side, setState memang post-fetch
@@ -332,10 +386,18 @@ export default function NewsPanel({ isAdmin = false }: { isAdmin?: boolean }) {
   const sourceStats = useMemo(() => {
     const m = new Map<string, { kind: "TG" | "RSS"; count: number }>();
     for (const n of sortedItems) {
-      const parsed = cleanSourceName(n.source);
-      const cur = m.get(parsed.name) ?? { kind: parsed.kind, count: 0 };
-      cur.count += 1;
-      m.set(parsed.name, cur);
+      if (n.sources && n.sources.length > 0) {
+        for (const s of n.sources) {
+          const cur = m.get(s.group) ?? { kind: "TG", count: 0 };
+          cur.count += 1;
+          m.set(s.group, cur);
+        }
+      } else {
+        const parsed = cleanSourceName(n.source);
+        const cur = m.get(parsed.name) ?? { kind: parsed.kind, count: 0 };
+        cur.count += 1;
+        m.set(parsed.name, cur);
+      }
     }
     return [...m.entries()].sort((a, b) => b[1].count - a[1].count);
   }, [sortedItems]);
@@ -370,12 +432,12 @@ export default function NewsPanel({ isAdmin = false }: { isAdmin?: boolean }) {
     () =>
       sortedItems.filter((n) => {
         const pName = n.project_name ?? "Lainnya";
-        const sName = cleanSourceName(n.source).name;
+        const srcNames = n.sources?.length ? n.sources.map((s) => s.group) : [cleanSourceName(n.source).name];
         if (cat !== "all" && n.category !== cat) return false;
         if (projFilter !== "all" && pName !== projFilter) return false;
-        if (srcFilter !== "all" && sName !== srcFilter) return false;
+        if (srcFilter !== "all" && !srcNames.includes(srcFilter)) return false;
         if (onlyImportant && n.important !== 1 && !ACTIONABLE_CATS.has(n.category)) return false;
-        if (ql && !`${n.title} ${n.body ?? ""} ${pName} ${sName} ${n.category}`.toLowerCase().includes(ql)) return false;
+        if (ql && !`${n.title} ${n.body ?? ""} ${pName} ${srcNames.join(" ")} ${n.category}`.toLowerCase().includes(ql)) return false;
         return true;
       }),
     [sortedItems, cat, projFilter, srcFilter, onlyImportant, ql],
@@ -536,9 +598,16 @@ export default function NewsPanel({ isAdmin = false }: { isAdmin?: boolean }) {
                     </a>
                   </div>
 
-                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/70 pt-2 font-mono text-[10px]">
-                    <span className="truncate font-medium text-muted">{n.project_name ?? "Umum"}</span>
-                    <span className="shrink-0 truncate text-faint">{src.name.slice(0, 18)}</span>
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2 font-mono text-[10px]">
+                    <span className="min-w-0 truncate font-medium text-muted">{n.project_name ?? "Umum"}</span>
+                    <a
+                      href={n.sources?.[0]?.link ?? n.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="shrink-0 truncate text-accent-fg hover:underline"
+                    >
+                      {n.sources?.[0]?.group ?? src.name} ↗
+                    </a>
                   </div>
                 </BezelCard>
               );
@@ -553,13 +622,31 @@ export default function NewsPanel({ isAdmin = false }: { isAdmin?: boolean }) {
         <div className="min-w-0 space-y-3.5">
           {/* Control Bar */}
           <div className="flex flex-wrap items-center gap-2">
+            {isAuthed && (
+              <RubberSegment
+                value={scope}
+                onChange={(next) => {
+                  setLoading(true);
+                  setScope(next);
+                  setProjFilter("all");
+                  setSrcFilter("all");
+                  setCat("all");
+                }}
+                ariaLabel="Sumber berita"
+                items={[
+                  { value: "public", label: "3 grup" },
+                  { value: "mine", label: "garapan gw" },
+                ]}
+              />
+            )}
+
             <RubberSegment
               value={viewMode}
               onChange={setViewMode}
               ariaLabel="Mode tampilan berita"
               items={[
-                { value: "timeline", label: "Timeline" },
-                { value: "project", label: "Per Project" },
+                { value: "timeline", label: "timeline" },
+                { value: "project", label: "per project" },
               ]}
             />
 

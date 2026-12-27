@@ -136,9 +136,9 @@ const IconClose = () => (
 );
 
 const TABS: Array<{ key: Tab; label: string; icon: () => React.JSX.Element }> = [
-  { key: "today", label: "Garapan", icon: IconGarapan },
   { key: "news", label: "Berita", icon: IconBerita },
   { key: "oppo", label: "Peluang", icon: IconPeluang },
+  { key: "today", label: "Garapan", icon: IconGarapan },
   { key: "settings", label: "Setelan", icon: IconSetelan },
 ];
 

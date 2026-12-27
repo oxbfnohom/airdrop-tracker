@@ -130,7 +130,12 @@ function PetaGarapan({ projects, onPick }: { projects: ProjectView[]; onPick: (k
 
 export default function Dashboard() {
   const [projects, setProjects] = useState<ProjectView[]>([]);
-  const [tab, setTab] = useState<Tab>("today");
+  const [tab, setTab] = useState<Tab>(() => {
+    if (typeof window === "undefined") return "news";
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t === "today" || t === "news" || t === "oppo" || t === "settings") return t;
+    return "news";
+  });
   const [refreshing, setRefreshing] = useState(false);
   const [oppoCount, setOppoCount] = useState(0);
   const [allOppos, setAllOppos] = useState<CommandOppItem[]>([]);
@@ -269,15 +274,18 @@ export default function Dashboard() {
   );
 
   const streakTxt = streak > 0 ? ` · ${streak} hari streak` : "";
-  const statusLine = isGuest
-    ? `mode publik · ${oppoCount} peluang live`
-    : projects.length === 0
-      ? auth?.authenticated
-        ? "workspace siap · tambah garapan"
-        : "loading…"
-      : allDone
-        ? `semua beres hari ini${streakTxt}`
-        : `${projects.length} project · ${pendingProjects.length} belum kelar${streakTxt}`;
+  const statusLine =
+    tab === "news"
+      ? "3 grup telegram · realtime."
+      : isGuest
+        ? `mode publik · ${oppoCount} peluang live`
+        : projects.length === 0
+          ? auth?.authenticated
+            ? "workspace siap · tambah garapan"
+            : "loading…"
+          : allDone
+            ? `semua beres hari ini${streakTxt}`
+            : `${projects.length} project · ${pendingProjects.length} belum kelar${streakTxt}`;
 
   const toast = useToast();
   const prevAllDone = useRef(false);
@@ -374,7 +382,15 @@ export default function Dashboard() {
             <p className="font-mono text-[12px] lowercase italic text-muted">{statusLine}</p>
           </div>
           <div className="flex items-center gap-2">
-            {tab === "today" && oppoCount > 0 && (
+            {tab === "news" && (
+              <a
+                href="/welcome"
+                className="btn-secondary min-h-8 px-3 font-mono text-[10.5px] lowercase text-muted hover:text-text"
+              >
+                intro ↗
+              </a>
+            )}
+            {(tab === "today" || tab === "news") && oppoCount > 0 && (
               <motion.button
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.97 }}
@@ -902,7 +918,7 @@ export default function Dashboard() {
               </aside>
             </div>
           ) : tab === "news" ? (
-            <NewsPanel isAdmin={Boolean(auth?.workspace?.isAdmin)} />
+            <NewsPanel isAdmin={Boolean(auth?.workspace?.isAdmin)} isAuthed={Boolean(auth?.authenticated)} />
           ) : tab === "oppo" ? (
             <OpportunitiesPanel initialQuery={oppoInitQ} onChanged={load} onRequireAuth={() => openAuth("bot")} />
           ) : (
