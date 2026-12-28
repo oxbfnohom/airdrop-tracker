@@ -28,7 +28,7 @@ export default function LoginPage() {
         <h1 className="font-impact text-[38px] leading-[0.98] text-text sm:text-[50px]">
           masuk <span className="text-accent">telegram.</span>
         </h1>
-        <p className="max-w-md font-mono text-[12.5px] text-muted">
+        <p className="max-w-lg font-mono text-[12.5px] text-muted">
           <em>klik start sekali di bot resmi.</em> semua garapan langsung ke-track.
         </p>
         <div className="flex flex-wrap items-center justify-center gap-2">
@@ -53,13 +53,23 @@ export default function LoginPage() {
         }}
       />
 
-      <button
-        type="button"
-        onClick={() => router.push("/app?tab=oppo")}
-        className="cursor-pointer font-mono text-xs text-muted underline-offset-4 transition-colors hover:text-text hover:underline"
-      >
-        ← Intip Peluang tanpa login
-      </button>
+      <div className="flex flex-wrap items-center justify-center gap-4 font-mono text-xs text-muted">
+        <button
+          type="button"
+          onClick={() => router.push("/")}
+          className="cursor-pointer underline-offset-4 transition-colors hover:text-text hover:underline"
+        >
+          ← kembali
+        </button>
+        <span className="text-border-strong" aria-hidden="true">·</span>
+        <button
+          type="button"
+          onClick={() => router.push("/app")}
+          className="cursor-pointer underline-offset-4 transition-colors hover:text-text hover:underline"
+        >
+          lanjut ke berita tanpa login →
+        </button>
+      </div>
     </main>
   );
 }

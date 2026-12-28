@@ -67,19 +67,7 @@ export default function HomePage() {
 
         <nav className="flex shrink-0 items-center gap-2">
           <Link
-            href="/app?tab=oppo"
-            className="hidden rounded-full px-3 py-1.5 font-mono text-[11.5px] text-muted transition-colors hover:text-text sm:inline-flex"
-          >
-            peluang
-          </Link>
-          <Link
             href="/login"
-            className="btn-secondary min-h-9 px-3.5 font-mono text-[11.5px] font-medium lowercase text-muted hover:text-text"
-          >
-            konek telegram
-          </Link>
-          <Link
-            href="/app"
             className="btn-primary min-h-9 px-4 font-mono text-[11.5px] font-bold lowercase"
           >
             masuk →
@@ -113,22 +101,10 @@ export default function HomePage() {
 
           <div className="flex flex-wrap items-center gap-2.5 pt-1">
             <Link
-              href="/app"
-              className="btn-primary min-h-11 px-6 font-mono text-[13px] font-bold lowercase"
+              href="/login"
+              className="btn-primary min-h-11 px-7 font-mono text-[13px] font-bold lowercase"
             >
-              buka berita →
-            </Link>
-            <Link
-              href="/app?tab=oppo"
-              className="btn-secondary min-h-11 px-5 font-mono text-[12.5px] font-semibold lowercase text-accent-fg hover:border-accent/55"
-            >
-              cek peluang
-            </Link>
-            <Link
-              href="/app?tab=today"
-              className="btn-secondary min-h-11 px-5 font-mono text-[12.5px] lowercase text-muted hover:text-text"
-            >
-              garapan gw
+              mulai sekarang →
             </Link>
           </div>
         </div>
