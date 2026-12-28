@@ -61,14 +61,18 @@ export default function LoginPage() {
         >
           ← kembali
         </button>
-        <span className="text-border-strong" aria-hidden="true">·</span>
-        <button
-          type="button"
-          onClick={() => router.push("/app")}
-          className="cursor-pointer underline-offset-4 transition-colors hover:text-text hover:underline"
-        >
-          lanjut ke berita tanpa login →
-        </button>
+        {!auth?.authenticated && (
+          <>
+            <span className="text-border-strong" aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => router.push("/app")}
+              className="cursor-pointer underline-offset-4 transition-colors hover:text-text hover:underline"
+            >
+              lanjut ke berita tanpa login →
+            </button>
+          </>
+        )}
       </div>
     </main>
   );

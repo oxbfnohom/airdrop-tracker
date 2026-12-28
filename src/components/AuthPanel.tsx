@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import type { PublicWorkspace, SessionInfo } from "@/lib/workspaceAuth";
 import { BezelCard, SPRING_SNAPPY } from "./MotionPrimitives";
@@ -312,6 +313,15 @@ export function AuthPanel({
                 ))}
               </ul>
             </div>
+          )}
+
+          {standalone && (
+            <Link
+              href="/app"
+              className="btn-primary min-h-11 w-full justify-center font-mono text-[12.5px] font-bold lowercase"
+            >
+              lanjutkan ke dashboard →
+            </Link>
           )}
 
           <div className="flex gap-2">
