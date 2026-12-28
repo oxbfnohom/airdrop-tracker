@@ -3,8 +3,9 @@
  * - halaman (navigate): network-first, fallback ke cache terakhir
  * - /api/**: SELALU network — data harus fresh, gak pernah di-cache
  */
-const CACHE = "tracker-shell-v2";
+const CACHE = "tracker-shell-v3";
 const SHELL = ["/", "/manifest.webmanifest", "/icon-192.png?v=2", "/icon-512.png?v=2", "/icon-maskable-512.png?v=2"];
+const IS_LOCAL = self.location.hostname === "localhost" || self.location.hostname === "127.0.0.1";
 
 self.addEventListener("install", (e) => {
   e.waitUntil(
@@ -28,6 +29,7 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) return; // data live — jangan di-intercept sama sekali
+  if (IS_LOCAL) return; // dev lokal: selalu ambil terbaru dari server, jangan cache chunk Turbopack
 
   // aset build Next: nama file udah hashed → cache-first aman
   if (url.pathname.startsWith("/_next/static") || url.pathname.startsWith("/icon-") || url.pathname === "/manifest.webmanifest") {

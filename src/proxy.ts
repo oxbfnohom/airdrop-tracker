@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 const PUBLIC_EXACT = ["/login", "/api/login", "/api/health", "/maintenance"];
-const PUBLIC_PREFIX = ["/api/auth/", "/api/tg/webhook/"];
+const PUBLIC_PREFIX = ["/api/auth/", "/api/tg/webhook/", "/api/tg/central/"];
 
 async function expectedToken(): Promise<string> {
   const pin = process.env.APP_PIN ?? "";
@@ -21,6 +21,7 @@ export default async function proxy(req: NextRequest) {
       pathname === "/maintenance" ||
       pathname === "/api/health" ||
       pathname.startsWith("/api/tg/webhook/") ||
+      pathname.startsWith("/api/tg/central/") ||
       pathname.startsWith("/api/cron/");
     if (!keepOpen) {
       if (pathname.startsWith("/api/")) {
@@ -58,5 +59,5 @@ export default async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon\\.ico|icon\\.svg|icon-192\\.png|icon-512\\.png|icon-maskable-512\\.png|manifest\\.webmanifest|sw\\.js).*)"],
+  matcher: ["/((?!_next/static|_next/image|groups/|favicon\\.ico|icon\\.svg|icon-192\\.png|icon-512\\.png|icon-maskable-512\\.png|manifest\\.webmanifest|sw\\.js).*)"],
 };

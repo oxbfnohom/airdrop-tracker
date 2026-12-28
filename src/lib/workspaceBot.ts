@@ -32,12 +32,22 @@ function idDate(): string {
 }
 
 function getWorkspaceBotCreds(workspaceId: number): { token: string; chatId: string; username: string } | null {
-  // Workspace #1 (Boss Admin) memakai global bot di .env.local (dijaga oleh DISABLE_TELEGRAM agar tidak tabrakan VPS).
+  // Jangan kirim/polling Telegram dari dev lokal saat DISABLE_TELEGRAM=1 (hindari tabrakan VPS).
+  if (process.env.DISABLE_TELEGRAM === "1") return null;
+  // Workspace #1 (Boss Admin) memakai global bot di .env.local.
   if (workspaceId === ADMIN_WORKSPACE_ID) return null;
 
   const ws = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(workspaceId) as WorkspaceRow | undefined;
   if (!ws || !ws.bot_token_enc || !ws.bot_chat_id) return null;
   if (ws.bot_chat_id.startsWith("local_") || !/^-?\d+$/.test(ws.bot_chat_id)) return null;
+
+  // Model baru: 1 Bot Telegram Pusat — semua user tracking lewat bot resmi ini!
+  if (ws.bot_token_enc === "central") {
+    const centralToken = process.env.CENTRAL_BOT_TOKEN?.trim() || process.env.TELEGRAM_BOT_TOKEN?.trim() || "";
+    if (!centralToken) return null;
+    const centralUser = process.env.CENTRAL_BOT_USERNAME?.trim().replace(/^@/, "") || "AirdropTrackerBot";
+    return { token: centralToken, chatId: ws.bot_chat_id, username: centralUser };
+  }
 
   const token = decryptSecret(ws.bot_token_enc);
   if (!token || token.toLowerCase().startsWith("demo:")) return null;

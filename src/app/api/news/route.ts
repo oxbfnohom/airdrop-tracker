@@ -164,7 +164,7 @@ function buildPublicNewsFeed(): MergedNewsItem[] {
          AND COALESCE(date, created_at) >= datetime('now', '-90 days')
          AND trim(COALESCE(text, '')) != ''
        ORDER BY date DESC, id DESC
-       LIMIT 420`,
+       LIMIT 1200`,
     )
     .all() as RawTgMsgRow[];
 
@@ -180,9 +180,16 @@ function buildPublicNewsFeed(): MergedNewsItem[] {
 
     const hasUrl = URL_RE.test(rawText);
     const hasKeyword = INFO_KEYWORD_RE.test(rawText);
-    // Buang obrolan receh 1 baris (seperti "13 btc jir", "kudu konek wallet ya")
+    // Buang promo mobile-only (apk / play store / app store)
+    if (/\b(play\.google\.com\/store|apps\.apple\.com|testflight\.apple\.com|\.apk\b|mobile[\s-]+only)\b/i.test(rawText)) {
+      continue;
+    }
+    // Buang obrolan receh/balasan santai 1 baris (seperti "13 btc jir", "pantau aja x nya bang soalnya fcfs")
     if (!hasUrl && rawText.length < 75 && !hasKeyword) continue;
-    if (!hasUrl && rawText.length < 48) continue;
+    if (!hasUrl && rawText.length < 55) continue;
+    if (rawText.length < 110 && /^(pantau aja|info bang|coba cek|gas bang|kudu konek|nungguin|iya bang|udah bang)\b/i.test(rawText)) {
+      continue;
+    }
 
     const group = canonicalTgGroupLabel(username);
     const actionUrl = resolveBestOpportunityUrl({
@@ -192,7 +199,7 @@ function buildPublicNewsFeed(): MergedNewsItem[] {
     const title = extractHeadline(rawText);
     const topicName = extractTopicName(title, actionUrl);
     const { category, important: catImportant } = classifyTgNews(rawText);
-    const important = catImportant || r.reactions >= 40 || r.replies >= 30 ? 1 : 0;
+    const important = catImportant;
     const tgLink = r.link?.trim() || `https://t.me/${username}`;
     const dayStr = (r.date || r.created_at || "").trim();
 
@@ -208,26 +215,33 @@ function buildPublicNewsFeed(): MergedNewsItem[] {
     const dedupeKey =
       campaignKey && dayBucket
         ? `u:${campaignKey}:${dayBucket}`
-        : titleNorm.length >= 16
+        : titleNorm.length >= 22
           ? `t:${titleNorm}:${dayBucket}`
           : "";
 
     const existingIdx = dedupeKey ? keyToIdx.get(dedupeKey) : undefined;
     if (existingIdx !== undefined) {
       const target = merged[existingIdx];
-      if (!target.sources.some((s) => s.username === username)) {
-        target.sources.push({ group, username, link: tgLink, date: dayStr });
+      // Anti-melenceng: jangan gabung jika keduanya punya nama topik berbeda
+      const aName = (target.project_name ?? "").trim().toLowerCase();
+      const bName = (topicName ?? "").trim().toLowerCase();
+      if (aName && bName && aName !== bName) {
+        // biarkan terpisah agar sumber & judul tetap 100% akurat
+      } else {
+        if (!target.sources.some((s) => s.username === username)) {
+          target.sources.push({ group, username, link: tgLink, date: dayStr });
+        }
+        target.reactions = Math.max(target.reactions, r.reactions);
+        target.replies = Math.max(target.replies, r.replies);
+        if (important && !target.important) target.important = 1;
+        if (!target.action_url && actionUrl) target.action_url = actionUrl;
+        if (!target.project_name && topicName) target.project_name = topicName;
+        if (rawText.length > target.body.length) target.body = rawText;
+        if (target.sources.length > 1) {
+          target.source = `tg:${target.sources[0].group} (+${target.sources.length - 1} grup)`;
+        }
+        continue;
       }
-      target.reactions = Math.max(target.reactions, r.reactions);
-      target.replies = Math.max(target.replies, r.replies);
-      if (important && !target.important) target.important = 1;
-      if (!target.action_url && actionUrl) target.action_url = actionUrl;
-      if (!target.project_name && topicName) target.project_name = topicName;
-      if (rawText.length > target.body.length) target.body = rawText;
-      if (target.sources.length > 1) {
-        target.source = `tg:${target.sources[0].group} (+${target.sources.length - 1} grup)`;
-      }
-      continue;
     }
 
     const item: MergedNewsItem = {
@@ -250,7 +264,7 @@ function buildPublicNewsFeed(): MergedNewsItem[] {
 
     if (dedupeKey) keyToIdx.set(dedupeKey, merged.length);
     merged.push(item);
-    if (merged.length >= 160) break;
+    if (merged.length >= 350) break;
   }
 
   publicNewsCache = { sig, ts: Date.now(), items: merged };

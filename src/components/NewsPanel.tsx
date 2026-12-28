@@ -1,12 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { motion } from "framer-motion";
-import { timeAgo } from "@/lib/format";
+import { parseDbDate, timeAgo } from "@/lib/format";
 import Badge from "./ui/Badge";
 import Skeleton from "./ui/Skeleton";
 import { useToast } from "./ui/Toast";
-import { BezelCard, RollingNumber, SPRING_SNAPPY } from "./MotionPrimitives";
+import { BezelCard, RollingNumber } from "./MotionPrimitives";
 import { useTheme } from "./ThemeAmbient";
 import AnimatedList from "./reactbits/AnimatedList";
 import RubberSegment from "./reactbits/RubberSegment";
@@ -78,23 +77,77 @@ function cleanSourceName(src: string): { kind: "TG" | "RSS"; name: string } {
   return { kind: "RSS", name: clean || "Feed" };
 }
 
+type TimeBucket = "24 jam" | "1 minggu" | "1 bulan" | "3 bulan";
+const TIME_BUCKETS: readonly TimeBucket[] = ["24 jam", "1 minggu", "1 bulan", "3 bulan"] as const;
+
 function parseDayMs(s: string): number {
-  const d = new Date(s.includes("T") ? s : s.replace(" ", "T"));
+  const d = parseDbDate(s);
   return Number.isNaN(d.getTime()) ? 0 : d.getTime();
 }
 
-function timeBucket(dayStr: string, nowMs: number): "Hari ini" | "7 hari terakhir" | "Bulan ini" | "Arsip sebelumnya" {
+function timeBucket(dayStr: string, nowMs: number): TimeBucket | null {
   const t = parseDayMs(dayStr);
-  if (!t) return "Arsip sebelumnya";
-  const diffDays = (nowMs - t) / 86_400_000;
-  if (diffDays < 1) return "Hari ini";
-  if (diffDays < 7) return "7 hari terakhir";
-  if (diffDays < 31) return "Bulan ini";
-  return "Arsip sebelumnya";
+  if (!t) return null;
+  const diffMs = Math.max(0, nowMs - t);
+  const diffHours = diffMs / 3_600_000;
+  if (diffHours < 24) return "24 jam";
+  if (diffHours < 7 * 24) return "1 minggu";
+  if (diffHours < 30 * 24) return "1 bulan";
+  if (diffHours <= 90 * 24) return "3 bulan";
+  return null;
 }
 
 function stripUrls(s: string): string {
   return s.replace(/https?:\/\/\S+/g, "").replace(/[ \t]+/g, " ").trim();
+}
+
+/** Render teks pembahasan Telegram asli dengan URL otomatis jadi link klikable (aman, tanpa innerHTML). */
+function shortHostLabel(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname.replace(/^www\./i, "");
+  } catch {
+    return "link garapan";
+  }
+}
+
+function renderLinkedText(text: string): React.ReactNode[] {
+  const parts = text.split(/(https?:\/\/[^\s<>"'`)\]]+)/gi);
+  return parts.map((part, idx) => {
+    if (/^https?:\/\//i.test(part)) {
+      const clean = part.replace(/[),.;:!?\]}>]+$/, "");
+      const trail = part.slice(clean.length);
+      return (
+        <span key={idx}>
+          <a
+            href={clean}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="break-all text-accent-fg underline decoration-accent/40 underline-offset-2 transition-colors hover:decoration-accent"
+          >
+            {clean}
+          </a>
+          {trail}
+        </span>
+      );
+    }
+    return <span key={idx}>{part}</span>;
+  });
+}
+
+function formatWibDate(s: string): string {
+  const d = parseDbDate(s);
+  if (Number.isNaN(d.getTime())) return s;
+  try {
+    const hasTime = /\d{2}:\d{2}/.test(s);
+    return new Intl.DateTimeFormat("id-ID", {
+      timeZone: "Asia/Jakarta",
+      day: "2-digit",
+      month: "short",
+      ...(hasTime ? { hour: "2-digit", minute: "2-digit" } : {}),
+    }).format(d) + (hasTime ? " WIB" : "");
+  } catch {
+    return s;
+  }
 }
 
 /** Pisahkan pesan Telegram asli menjadi headline tegas + isi pembahasan utuh (tanpa menghilangkan info penting). */
@@ -206,17 +259,20 @@ function NewsCard({ item, showProject = true }: { item: NewsItem; showProject?: 
           {Boolean(item.reactions) && (
             <span title="Reaksi di grup Telegram">🔥 {item.reactions}</span>
           )}
-          <WarmTooltip content={`Waktu: ${item.day}`}>
-            <span>{timeAgo(item.day)}</span>
+          <WarmTooltip content={formatWibDate(item.day)}>
+            <span>
+              {timeAgo(item.day)} · <span className="text-muted">{formatWibDate(item.day)}</span>
+            </span>
           </WarmTooltip>
         </div>
       </div>
 
-      {/* Headline linking to original Telegram post */}
+      {/* Headline linking directly to project/garapan URL (falls back to TG post if none) */}
       <a
-        href={item.url}
+        href={item.action_url || item.url}
         target="_blank"
-        rel="noreferrer"
+        rel="noopener noreferrer"
+        title={item.action_url ? `Buka garapan: ${item.action_url}` : "Buka pesan sumber di Telegram"}
         className="group/hl mt-2 flex items-start justify-between gap-2 font-display text-[15px] font-bold leading-snug tracking-[-0.02em] text-text transition-colors hover:text-accent-fg"
       >
         <span className="min-w-0 flex-1 break-words">{headline}</span>
@@ -225,7 +281,7 @@ function NewsCard({ item, showProject = true }: { item: NewsItem; showProject?: 
         </span>
       </a>
 
-      {/* Original Telegram group discussion body */}
+      {/* Original Telegram group discussion body — links always clickable */}
       {fullBody && (
         <div className="mt-1.5">
           <p
@@ -233,7 +289,7 @@ function NewsCard({ item, showProject = true }: { item: NewsItem; showProject?: 
               expanded ? "" : "line-clamp-3"
             }`}
           >
-            {fullBody}
+            {renderLinkedText(fullBody)}
           </p>
           {hasLongBody && (
             <button
@@ -268,10 +324,11 @@ function NewsCard({ item, showProject = true }: { item: NewsItem; showProject?: 
           <a
             href={item.action_url}
             target="_blank"
-            rel="noreferrer"
-            className="ml-auto inline-flex items-center gap-1 rounded-full border border-done/35 bg-done/10 px-2 py-0.5 text-[10px] font-semibold text-done-fg transition-colors hover:border-done/60"
+            rel="noopener noreferrer"
+            title={`Langsung ke garapan: ${item.action_url}`}
+            className="ml-auto inline-flex items-center gap-1 rounded-full border border-done/40 bg-done/12 px-2.5 py-0.5 text-[10px] font-semibold text-done-fg transition-colors hover:border-done/70"
           >
-            <span>link garapan</span>
+            <span>{shortHostLabel(item.action_url)}</span>
             <span>↗</span>
           </a>
         )}
@@ -296,10 +353,13 @@ export default function NewsPanel({
   const [busy, setBusy] = useState(false);
   const [viewMode, setViewMode] = useState<"timeline" | "project">("timeline");
   const [cat, setCat] = useState<string>("all");
+  const [timeFilter, setTimeFilter] = useState<"all" | TimeBucket>("all");
   const [projFilter, setProjFilter] = useState<string>("all");
   const [srcFilter, setSrcFilter] = useState<string>("all");
   const [onlyImportant, setOnlyImportant] = useState(false);
   const [q, setQ] = useState("");
+  const [visibleLimit, setVisibleLimit] = useState(40);
+  const [showAllProjects, setShowAllProjects] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const toast = useToast();
 
@@ -402,7 +462,7 @@ export default function NewsPanel({
     return [...m.entries()].sort((a, b) => b[1].count - a[1].count);
   }, [sortedItems]);
 
-  // Top 3 Spotlight signals — deduplikasi judul yang sama antar grup biar 3 sorotan selalu unik
+  // Top 3 Spotlight signals — deduplikasi judul & nama project biar 3 sorotan selalu unik
   const spotlight = useMemo(() => {
     const ranked = sortedItems
       .filter((n) => n.important === 1 || ACTIONABLE_CATS.has(n.category))
@@ -413,24 +473,46 @@ export default function NewsPanel({
         return parseDayMs(b.day) - parseDayMs(a.day);
       });
     const seen = new Set<string>();
+    const seenProj = new Set<string>();
     const unique: NewsItem[] = [];
     for (const item of ranked) {
       const key = parseEditorial(item.title, item.body)
         .headline.toLowerCase()
         .replace(/[^a-z0-9]+/g, "")
         .slice(0, 34);
+      const pKey = (item.project_name ?? "")
+        .toLowerCase()
+        .replace(/\b(update|new|apk|app|info|claim|live|mint)\b/g, "")
+        .replace(/[^a-z0-9]+/g, "")
+        .trim();
       if (key && seen.has(key)) continue;
+      if (pKey && pKey.length >= 3 && seenProj.has(pKey)) continue;
       if (key) seen.add(key);
+      if (pKey && pKey.length >= 3) seenProj.add(pKey);
       unique.push(item);
       if (unique.length >= 3) break;
     }
     return unique;
   }, [sortedItems]);
 
+  const timeBucketCounts = useMemo(() => {
+    const counts: Record<TimeBucket, number> = { "24 jam": 0, "1 minggu": 0, "1 bulan": 0, "3 bulan": 0 };
+    if (!nowMs) return counts;
+    for (const n of sortedItems) {
+      const b = timeBucket(n.day, nowMs);
+      if (b) counts[b] += 1;
+    }
+    return counts;
+  }, [sortedItems, nowMs]);
+
   const ql = q.trim().toLowerCase();
   const filtered = useMemo(
     () =>
       sortedItems.filter((n) => {
+        const b = nowMs ? timeBucket(n.day, nowMs) : null;
+        // Strict 3-month (90 days) ceiling on timeline
+        if (nowMs && !b) return false;
+        if (timeFilter !== "all" && b !== timeFilter) return false;
         const pName = n.project_name ?? "Lainnya";
         const srcNames = n.sources?.length ? n.sources.map((s) => s.group) : [cleanSourceName(n.source).name];
         if (cat !== "all" && n.category !== cat) return false;
@@ -440,21 +522,23 @@ export default function NewsPanel({
         if (ql && !`${n.title} ${n.body ?? ""} ${pName} ${srcNames.join(" ")} ${n.category}`.toLowerCase().includes(ql)) return false;
         return true;
       }),
-    [sortedItems, cat, projFilter, srcFilter, onlyImportant, ql],
+    [sortedItems, nowMs, timeFilter, cat, projFilter, srcFilter, onlyImportant, ql],
   );
 
-  // Timeline buckets
+  // Timeline buckets (exact 24 jam · 1 minggu · 1 bulan · 3 bulan against real clock)
+  const pagedFiltered = useMemo(() => filtered.slice(0, visibleLimit), [filtered, visibleLimit]);
   const timelineBuckets = useMemo(() => {
-    const refNowMs = sortedItems.length > 0 ? Math.max(nowMs, parseDayMs(sortedItems[0].day)) : nowMs;
-    const order = ["Hari ini", "7 hari terakhir", "Bulan ini", "Arsip sebelumnya"] as const;
-    const map = new Map<string, NewsItem[]>();
-    for (const n of filtered) {
+    const refNowMs = nowMs;
+    const map = new Map<TimeBucket, NewsItem[]>();
+    if (!refNowMs) return [] as Array<readonly [TimeBucket, NewsItem[]]>;
+    for (const n of pagedFiltered) {
       const b = timeBucket(n.day, refNowMs);
+      if (!b) continue;
       if (!map.has(b)) map.set(b, []);
       map.get(b)!.push(n);
     }
-    return order.filter((b) => map.has(b)).map((b) => [b, map.get(b)!] as const);
-  }, [filtered, sortedItems, nowMs]);
+    return TIME_BUCKETS.filter((b) => map.has(b)).map((b) => [b, map.get(b)!] as const);
+  }, [pagedFiltered, nowMs]);
 
   // Per-project groups sorted by most recent update
   const projectGroups = useMemo(() => {
@@ -467,78 +551,121 @@ export default function NewsPanel({
     return [...g.entries()];
   }, [filtered]);
 
-  const hasActiveFilters = cat !== "all" || projFilter !== "all" || srcFilter !== "all" || onlyImportant || Boolean(ql);
+  const hasActiveFilters = timeFilter !== "all" || cat !== "all" || projFilter !== "all" || srcFilter !== "all" || onlyImportant || Boolean(ql);
   const maxProjCount = Math.max(1, ...projectStats.map(([, s]) => s.count));
 
   return (
     <div className="space-y-5">
-      {/* Top Intelligence Strip */}
+      {/* Top Intelligence Strip with Integrated Search Bar */}
       <BezelCard
         tilt={false}
         glow="hero"
-        coreClassName="hero-command-core flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5"
+        coreClassName="hero-command-core space-y-3 p-4 sm:p-5"
       >
-        <div className="grid flex-1 grid-cols-2 gap-2.5 sm:grid-cols-4">
-          <div className="rounded-[11px] border border-border bg-well/75 px-3 py-2">
-            <p className="font-mono text-[10px] uppercase tracking-wider text-faint">Total Wire</p>
-            <p className="mt-0.5 font-display text-[20px] font-bold leading-tight text-text tabular-nums">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative min-w-[210px] flex-1">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width={15}
+              height={15}
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            <input
+              value={q}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setVisibleLimit(40);
+              }}
+              placeholder="Cari berita, project, atau grup…"
+              className="min-h-10.5 w-full rounded-[11px] border border-border bg-well/90 pl-10 pr-9 text-[13px] text-text placeholder:text-faint transition-colors focus:border-accent/55 focus:outline-none"
+            />
+            {q && (
+              <button
+                type="button"
+                onClick={() => setQ("")}
+                aria-label="Hapus pencarian"
+                className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer font-mono text-xs text-faint hover:text-text"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2.5">
+            {isAdmin && (
+              <SpecularButton
+                onClick={pollNow}
+                disabled={busy}
+                tint={isLight ? "#2563eb" : "#e84b27"}
+                lineColor={isLight ? "#bfdbfe" : "#ffd2c4"}
+                className="min-h-10 px-4 py-2 text-[12.5px]"
+              >
+                <span>{busy ? "Scanning…" : "Scan sekarang"}</span>
+              </SpecularButton>
+            )}
+            <p className="hidden items-center gap-1.5 font-mono text-[10px] text-faint sm:flex">
+              <span className="dot-live !size-[5px]" />
+              auto-scan 5m
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="rounded-[10px] border border-border bg-well/65 px-3 py-1.5">
+            <p className="font-mono text-[9.5px] uppercase tracking-wider text-faint">Total Wire</p>
+            <p className="mt-0.5 font-display text-[19px] font-bold leading-tight text-text tabular-nums">
               <RollingNumber value={items.length} />
             </p>
           </div>
           <button
             type="button"
-            onClick={() => setOnlyImportant((v) => !v)}
-            className={`cursor-pointer rounded-[11px] border px-3 py-2 text-left transition-colors ${
+            onClick={() => {
+              setOnlyImportant((v) => !v);
+              setVisibleLimit(40);
+            }}
+            className={`cursor-pointer rounded-[10px] border px-3 py-1.5 text-left transition-colors ${
               onlyImportant
                 ? "border-warn/55 bg-warn/14"
-                : "border-border bg-well/75 hover:border-warn/40 hover:bg-surface-2"
+                : "border-border bg-well/65 hover:border-warn/40 hover:bg-surface-2"
             }`}
             title="Klik untuk saring khusus sinyal penting"
           >
-            <p className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-faint">
+            <p className="flex items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-wider text-faint">
               <span className="size-1.5 rounded-full bg-warn" />
               Penting
             </p>
-            <p className="mt-0.5 font-display text-[20px] font-bold leading-tight text-warn-fg tabular-nums">
+            <p className="mt-0.5 font-display text-[19px] font-bold leading-tight text-warn-fg tabular-nums">
               <RollingNumber value={importantCount} />
             </p>
           </button>
-          <div className="rounded-[11px] border border-border bg-well/75 px-3 py-2">
-            <p className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-faint">
+          <div className="rounded-[10px] border border-border bg-well/65 px-3 py-1.5">
+            <p className="flex items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-wider text-faint">
               <span className="size-1.5 rounded-full bg-done" />
               TGE / Claim
             </p>
-            <p className="mt-0.5 font-display text-[20px] font-bold leading-tight text-done-fg tabular-nums">
+            <p className="mt-0.5 font-display text-[19px] font-bold leading-tight text-done-fg tabular-nums">
               <RollingNumber value={actionableCount} />
             </p>
           </div>
-          <div className="rounded-[11px] border border-border bg-well/75 px-3 py-2">
-            <p className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-faint">
+          <div className="rounded-[10px] border border-border bg-well/65 px-3 py-1.5">
+            <p className="flex items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-wider text-faint">
               <span className="size-1.5 rounded-full bg-accent" />
               Project
             </p>
-            <p className="mt-0.5 font-display text-[20px] font-bold leading-tight text-accent-fg tabular-nums">
+            <p className="mt-0.5 font-display text-[19px] font-bold leading-tight text-accent-fg tabular-nums">
               <RollingNumber value={projectStats.length} />
             </p>
           </div>
-        </div>
-
-        <div className="flex shrink-0 flex-row items-center justify-between gap-3 sm:flex-col sm:items-end">
-          {isAdmin && (
-            <SpecularButton
-              onClick={pollNow}
-              disabled={busy}
-              tint={isLight ? "#2563eb" : "#e84b27"}
-              lineColor={isLight ? "#bfdbfe" : "#ffd2c4"}
-              className="min-h-10 px-4 py-2 text-[12.5px]"
-            >
-              <span>{busy ? "Scanning…" : "Scan sekarang"}</span>
-            </SpecularButton>
-          )}
-          <p className="flex items-center gap-1.5 font-mono text-[10px] text-faint">
-            <span className="dot-live !size-[5px]" />
-            auto-scan 5 menit
-          </p>
         </div>
       </BezelCard>
 
@@ -584,14 +711,15 @@ export default function NewsPanel({
                           {n.category === "other" ? "penting" : n.category}
                         </ShinyText>
                       </Badge>
-                      <WarmTooltip content={n.day}>
+                      <WarmTooltip content={formatWibDate(n.day)}>
                         <span className="font-mono text-[10px] text-faint">{timeAgo(n.day)}</span>
                       </WarmTooltip>
                     </div>
                     <a
-                      href={n.url}
+                      href={n.action_url || n.url}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
+                      title={n.action_url ? `Buka garapan: ${n.action_url}` : "Buka pesan sumber di Telegram"}
                       className="mt-2.5 line-clamp-2 block text-[13.5px] font-semibold leading-snug text-text transition-colors hover:text-accent-fg"
                     >
                       {headline}
@@ -620,116 +748,86 @@ export default function NewsPanel({
       <div className="grid gap-5 lg:grid-cols-[1fr_296px]">
         {/* Left Main Feed */}
         <div className="min-w-0 space-y-3.5">
-          {/* Control Bar */}
-          <div className="flex flex-wrap items-center gap-2">
-            {isAuthed && (
+          {/* Single Slim Filter Bar (no search box sandwiched here) */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1">
+              {(["all", ...TIME_BUCKETS] as const).map((tf) => {
+                const active = timeFilter === tf;
+                const cnt =
+                  tf === "all"
+                    ? TIME_BUCKETS.reduce((s, k) => s + timeBucketCounts[k], 0)
+                    : timeBucketCounts[tf];
+                return (
+                  <button
+                    key={tf}
+                    type="button"
+                    onClick={() => {
+                      setTimeFilter(tf);
+                      setVisibleLimit(40);
+                    }}
+                    className={`cursor-pointer rounded-full border px-2.5 py-1 font-mono text-[10.5px] font-medium transition-colors ${
+                      active
+                        ? "border-accent/55 bg-accent/14 text-accent-fg"
+                        : "border-border bg-surface text-muted hover:border-border-strong hover:text-text"
+                    }`}
+                  >
+                    {tf === "all" ? "Semua" : tf}{" "}
+                    <span className={active ? "opacity-80" : "text-faint"}>{cnt}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {isAuthed && (
+                <RubberSegment
+                  value={scope}
+                  onChange={(next) => {
+                    setLoading(true);
+                    setScope(next);
+                    setProjFilter("all");
+                    setSrcFilter("all");
+                    setCat("all");
+                    setVisibleLimit(40);
+                  }}
+                  ariaLabel="Sumber berita"
+                  items={[
+                    { value: "public", label: "3 grup" },
+                    { value: "mine", label: "garapan gw" },
+                  ]}
+                />
+              )}
+
               <RubberSegment
-                value={scope}
-                onChange={(next) => {
-                  setLoading(true);
-                  setScope(next);
-                  setProjFilter("all");
-                  setSrcFilter("all");
-                  setCat("all");
-                }}
-                ariaLabel="Sumber berita"
+                value={viewMode}
+                onChange={setViewMode}
+                ariaLabel="Mode tampilan berita"
                 items={[
-                  { value: "public", label: "3 grup" },
-                  { value: "mine", label: "garapan gw" },
+                  { value: "timeline", label: "timeline" },
+                  { value: "project", label: "project" },
                 ]}
               />
-            )}
 
-            <RubberSegment
-              value={viewMode}
-              onChange={setViewMode}
-              ariaLabel="Mode tampilan berita"
-              items={[
-                { value: "timeline", label: "timeline" },
-                { value: "project", label: "per project" },
-              ]}
-            />
-
-            <button
-              type="button"
-              onClick={() => setOnlyImportant((v) => !v)}
-              className={`min-h-10 cursor-pointer rounded-[11px] border px-3 py-1.5 font-mono text-[11px] font-semibold transition-colors ${
-                onlyImportant
-                  ? "border-warn/50 bg-warn/16 text-warn-fg"
-                  : "border-border bg-surface text-muted hover:border-border-strong hover:text-text"
-              }`}
-            >
-              ★ Penting saja ({importantCount})
-            </button>
-
-            <div className="relative ml-auto min-w-[180px] flex-1 sm:max-w-[260px]">
-              <input
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="Cari berita atau project…"
-                className="input-well min-h-10 w-full px-3.5 pr-8 text-[13px]"
-              />
-              {q && (
-                <button
-                  type="button"
-                  onClick={() => setQ("")}
-                  aria-label="Hapus pencarian"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer font-mono text-xs text-faint hover:text-text"
+              {cats.length > 0 && (
+                <select
+                  value={cat}
+                  onChange={(e) => {
+                    setCat(e.target.value);
+                    setVisibleLimit(40);
+                  }}
+                  aria-label="Filter kategori berita"
+                  className="min-h-8.5 cursor-pointer rounded-[9px] border border-border bg-surface px-2.5 font-mono text-[10.5px] text-text focus:border-accent/55 focus:outline-none"
                 >
-                  ✕
-                </button>
+                  <option value="all">Semua ({items.length})</option>
+                  {cats.map(([c, n]) => (
+                    <option key={c} value={c}>
+                      {c} ({n})
+                    </option>
+                  ))}
+                </select>
               )}
             </div>
           </div>
-
-          {/* Category Filter Rail */}
-          {cats.length > 0 && (
-            <div className="inline-flex max-w-full flex-wrap gap-1 rounded-[13px] border border-border bg-surface p-1 shadow-xs">
-              <button
-                type="button"
-                onClick={() => setCat("all")}
-                className={`relative cursor-pointer rounded-[9px] px-3 py-1 text-[12px] font-medium transition-colors ${
-                  cat === "all" ? "text-nav-active-fg" : "text-muted hover:text-text"
-                }`}
-              >
-                {cat === "all" && (
-                  <motion.span
-                    layoutId="news-cat-pill"
-                    transition={SPRING_SNAPPY}
-                    className="pointer-events-none absolute inset-0 rounded-[9px] bg-nav-active-bg shadow-xs"
-                  />
-                )}
-                <span className="relative z-10">
-                  Semua{" "}
-                  <span className={`font-mono text-[10.5px] ${cat === "all" ? "opacity-75" : "text-faint"}`}>
-                    {items.length}
-                  </span>
-                </span>
-              </button>
-              {cats.map(([c, n]) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => setCat(c)}
-                  className={`relative cursor-pointer rounded-[9px] px-3 py-1 text-[12px] font-medium transition-colors ${
-                    cat === c ? "text-nav-active-fg" : "text-muted hover:text-text"
-                  }`}
-                >
-                  {cat === c && (
-                    <motion.span
-                      layoutId="news-cat-pill"
-                      transition={SPRING_SNAPPY}
-                      className="pointer-events-none absolute inset-0 rounded-[9px] bg-nav-active-bg shadow-xs"
-                    />
-                  )}
-                  <span className="relative z-10">
-                    {c}{" "}
-                    <span className={`font-mono text-[10.5px] ${cat === c ? "opacity-75" : "text-faint"}`}>{n}</span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
 
           {/* Mobile quick project filter strip (desktop uses sticky right rail) */}
           {projectStats.length > 1 && (
@@ -790,11 +888,13 @@ export default function NewsPanel({
                 <button
                   type="button"
                   onClick={() => {
+                    setTimeFilter("all");
                     setCat("all");
                     setProjFilter("all");
                     setSrcFilter("all");
                     setOnlyImportant(false);
                     setQ("");
+                    setVisibleLimit(40);
                   }}
                   className="cursor-pointer font-mono text-[10.5px] text-muted underline-offset-2 hover:text-text hover:underline"
                 >
@@ -839,6 +939,15 @@ export default function NewsPanel({
                   />
                 </section>
               ))}
+              {filtered.length > visibleLimit && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit((v) => v + 40)}
+                  className="btn-secondary min-h-10 w-full cursor-pointer font-mono text-[11.5px] font-semibold lowercase text-text hover:border-accent/50"
+                >
+                  muat {Math.min(40, filtered.length - visibleLimit)} berita lagi ({filtered.length - visibleLimit} tersisa) ↓
+                </button>
+              )}
             </div>
           ) : (
             <div className="space-y-5">
@@ -916,7 +1025,7 @@ export default function NewsPanel({
                 </div>
 
                 <div className="space-y-1.5">
-                  {projectStats.map(([name, st]) => {
+                  {(showAllProjects ? projectStats : projectStats.slice(0, 7)).map(([name, st]) => {
                     const active = projFilter === name;
                     const pct = Math.max(8, Math.round((st.count / maxProjCount) * 100));
                     return (
@@ -942,6 +1051,15 @@ export default function NewsPanel({
                       </button>
                     );
                   })}
+                  {projectStats.length > 7 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllProjects((v) => !v)}
+                      className="w-full cursor-pointer rounded-[9px] border border-border/70 bg-well/40 py-1.5 font-mono text-[10px] text-muted transition-colors hover:border-border-strong hover:text-text"
+                    >
+                      {showAllProjects ? "ringkas ↑" : `lihat semua (${projectStats.length}) ↓`}
+                    </button>
+                  )}
                 </div>
               </BezelCard>
             )}

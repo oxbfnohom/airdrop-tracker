@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import { useTheme } from "./ThemeAmbient";
 import { SPRING_SNAPPY } from "./MotionPrimitives";
@@ -237,47 +238,51 @@ export default function Header({
     <>
       {/* Floating Hardware Rail — Desktop */}
       <aside
-        className="floating-rail fixed bottom-3 left-3 top-3 z-40 hidden w-[238px] flex-col overflow-y-auto px-3.5 py-4 md:flex"
+        className="floating-rail fixed bottom-3 left-3 top-3 z-40 hidden w-[238px] flex-col overflow-y-auto px-3 py-3 md:flex"
         aria-label="Navigasi utama"
       >
-        <div className="flex items-center gap-3 px-0.5">
-          <BrandMark size={46} />
+        <Link
+          href="/welcome"
+          title="Buka halaman utama AirdropTracker"
+          className="group flex shrink-0 items-center gap-2.5 rounded-[10px] px-0.5 transition-opacity hover:opacity-90"
+        >
+          <BrandMark size={40} />
           <div className="min-w-0">
-            <p className="font-impact truncate text-[19px] leading-none text-text">
+            <p className="font-impact truncate text-[18px] leading-none text-text transition-colors group-hover:text-accent-fg">
               Airdrop<span className="text-accent">Tracker</span>
             </p>
-            <p className="mt-1 flex items-center gap-1.5 font-mono text-[10px] leading-snug text-faint">
-              <span className="dot-live !size-[5.5px]" />
+            <p className="mt-1 flex items-center gap-1.5 font-mono text-[9.5px] leading-snug text-faint">
+              <span className="dot-live !size-[5px]" />
               <span className="min-w-0 truncate">{compactStatus}</span>
             </p>
           </div>
-        </div>
+        </Link>
 
         {onOpenCommand && (
           <button
             type="button"
             onClick={onOpenCommand}
-            className="mt-4 flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-[11px] border border-border bg-well/75 px-2.5 text-left text-[12px] text-faint transition-colors hover:border-border-strong hover:bg-surface-2 hover:text-text"
+            className="mt-3 flex min-h-8.5 w-full shrink-0 cursor-pointer items-center gap-2 rounded-[10px] border border-border bg-well/75 px-2.5 text-left text-[11.5px] text-faint transition-colors hover:border-border-strong hover:bg-surface-2 hover:text-text"
           >
             <IconSearch />
             <span className="flex-1 truncate">Cari cepat…</span>
-            <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[9.5px] text-muted">
+            <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[9px] text-muted">
               Ctrl K
             </kbd>
           </button>
         )}
 
-        <p className="mt-5 px-2.5 font-mono text-[9.5px] font-semibold uppercase tracking-[0.16em] text-faint">
+        <p className="mt-3.5 shrink-0 px-2.5 font-mono text-[9px] font-semibold uppercase tracking-[0.16em] text-faint">
           Navigasi
         </p>
-        <nav className="mt-1.5 flex flex-col gap-1">
+        <nav className="mt-1 flex shrink-0 flex-col gap-0.5">
           {TABS.map((t) => {
             const active = tab === t.key;
             return (
               <button
                 key={t.key}
                 onClick={() => onTab(t.key)}
-                className={`relative flex min-h-10 items-center gap-3 rounded-[12px] px-3 text-[13.5px] transition-colors ${
+                className={`relative flex min-h-9 items-center gap-2.5 rounded-[11px] px-3 text-[13px] transition-colors ${
                   active ? "font-semibold text-nav-active-fg" : "font-medium text-muted hover:text-text"
                 }`}
                 aria-current={active ? "page" : undefined}
@@ -327,41 +332,29 @@ export default function Header({
                   ? "border-border bg-well/80 hover:border-border-strong hover:bg-surface-2"
                   : "border-accent/40 bg-accent/10 hover:border-accent/65 hover:bg-accent/16"
               }`}
-              title={auth?.authenticated ? "Kelola workspace & perangkat aktif" : "Masuk dengan Bot Telegram"}
+              title={auth?.authenticated ? "Kelola akun & perangkat aktif" : "Masuk dengan Telegram"}
             >
               <span
                 className={`grid size-8 shrink-0 place-items-center rounded-[9px] font-mono text-[11px] font-bold ${
                   auth?.authenticated
                     ? auth.workspace?.isAdmin
                       ? "bg-warn/16 text-warn-fg"
-                      : auth.workspace?.botUsername
-                        ? "bg-done/16 text-done-fg"
-                        : "bg-accent/16 text-accent-fg"
+                      : "bg-done/16 text-done-fg"
                     : "bg-accent text-white"
                 }`}
               >
-                {auth?.authenticated
-                  ? auth.workspace?.isAdmin
-                    ? "B"
-                    : auth.workspace?.botUsername
-                      ? "TG"
-                      : "WS"
-                  : "TG"}
+                {auth?.authenticated ? (auth.workspace?.isAdmin ? "B" : "TG") : "TG"}
               </span>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[12px] font-semibold leading-tight text-text">
-                  {auth?.authenticated ? auth.workspace?.label : "Masuk dengan Bot"}
+                  {auth?.authenticated ? auth.workspace?.label : "Masuk Telegram"}
                 </p>
                 <p className="mt-0.5 truncate font-mono text-[9.5px] text-faint">
                   {auth?.authenticated
                     ? auth.workspace?.isAdmin
                       ? "Workspace Utama"
-                      : auth.workspace?.botSimulated
-                        ? "Belum sync TG · Klik"
-                        : auth.workspace?.botConnected
-                          ? `@${auth.workspace.botUsername} · sync TG`
-                          : "Tersimpan di server"
-                    : "Sat set pakai token TG"}
+                      : "terverifikasi · bot pusat"
+                    : "1 klik START · tanpa wallet"}
                 </p>
               </div>
               <span className="shrink-0 font-mono text-[11px] text-faint transition-transform group-hover:translate-x-0.5 group-hover:text-text">
@@ -488,10 +481,14 @@ export default function Header({
       {/* Top Bar — Mobile */}
       <header className="mobile-chrome sticky top-0 z-40 border-b border-border md:hidden">
         <div className="flex items-center justify-between gap-2 px-4 py-3">
-          <div className="flex min-w-0 items-center gap-2.5">
+          <Link
+            href="/welcome"
+            title="Buka halaman utama AirdropTracker"
+            className="group flex min-w-0 items-center gap-2.5 transition-opacity hover:opacity-90"
+          >
             <BrandMark size={38} />
             <div className="min-w-0">
-              <p className="font-impact truncate text-[18px] leading-tight text-text">
+              <p className="font-impact truncate text-[18px] leading-tight text-text transition-colors group-hover:text-accent-fg">
                 Airdrop<span className="text-accent">Tracker</span>
               </p>
               <p className="mt-0.5 flex items-center gap-2.5 pl-0.5 font-mono text-[10.5px] leading-none text-faint">
@@ -499,7 +496,7 @@ export default function Header({
                 <span className="min-w-0 truncate">{statusLine}</span>
               </p>
             </div>
-          </div>
+          </Link>
           <div className="flex shrink-0 items-center gap-1.5">
             {onOpenCommand && (
               <WarmTooltip content="Cari cepat (Ctrl+K)" side="bottom">

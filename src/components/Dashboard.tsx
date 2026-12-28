@@ -130,12 +130,15 @@ function PetaGarapan({ projects, onPick }: { projects: ProjectView[]; onPick: (k
 
 export default function Dashboard() {
   const [projects, setProjects] = useState<ProjectView[]>([]);
-  const [tab, setTab] = useState<Tab>(() => {
-    if (typeof window === "undefined") return "news";
+  const [tab, setTab] = useState<Tab>("news");
+
+  useEffect(() => {
     const t = new URLSearchParams(window.location.search).get("tab");
-    if (t === "today" || t === "news" || t === "oppo" || t === "settings") return t;
-    return "news";
-  });
+    if (t === "today" || t === "news" || t === "oppo" || t === "settings") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- sync ?tab= query param post-hydration
+      setTab(t);
+    }
+  }, []);
   const [refreshing, setRefreshing] = useState(false);
   const [oppoCount, setOppoCount] = useState(0);
   const [allOppos, setAllOppos] = useState<CommandOppItem[]>([]);
@@ -157,10 +160,10 @@ export default function Dashboard() {
   const [chartMode, setChartMode] = useState<"peluang" | "garapan">("peluang");
   const [auth, setAuth] = useState<AuthStatePayload | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
-  const [authTab, setAuthTab] = useState<"bot" | "device">("bot");
+  const [authTab, setAuthTab] = useState<"telegram">("telegram");
   const [isGuest, setIsGuest] = useState(false);
 
-  const openAuth = useCallback((nextTab: "bot" | "device" = "bot") => {
+  const openAuth = useCallback((nextTab: "telegram" = "telegram") => {
     setAuthTab(nextTab);
     setAuthOpen(true);
   }, []);
@@ -342,7 +345,7 @@ export default function Dashboard() {
         streak={streak}
         onOpenCommand={() => setCmdOpen(true)}
         auth={auth}
-        onOpenAuth={() => openAuth(auth?.authenticated ? "device" : "bot")}
+        onOpenAuth={() => openAuth("telegram")}
       />
 
       <AuthModal
@@ -382,14 +385,6 @@ export default function Dashboard() {
             <p className="font-mono text-[12px] lowercase italic text-muted">{statusLine}</p>
           </div>
           <div className="flex items-center gap-2">
-            {tab === "news" && (
-              <a
-                href="/welcome"
-                className="btn-secondary min-h-8 px-3 font-mono text-[10.5px] lowercase text-muted hover:text-text"
-              >
-                intro ↗
-              </a>
-            )}
             {(tab === "today" || tab === "news") && oppoCount > 0 && (
               <motion.button
                 whileHover={{ scale: 1.02 }}
@@ -587,23 +582,21 @@ export default function Dashboard() {
                   </BezelCard>
                 )}
 
-                <AddProjectForm onAdded={load} onRequireAuth={() => openAuth("bot")} />
+                <AddProjectForm onAdded={load} onRequireAuth={() => openAuth("telegram")} />
 
-                {/* Public Guest Onboarding Hero — blood-lang.org inspired type & voice */}
+                {/* Public Guest Onboarding Hero — 1 central Telegram bot */}
                 {isGuest && !refreshing && (
                   <BezelCard tilt={false} glow="hero" coreClassName="hero-command-core space-y-5 p-5 sm:p-7">
                     <div className="space-y-3">
                       <p className="inline-flex items-center gap-2 rounded-full border border-accent/35 bg-accent/10 px-2.5 py-0.5 font-mono text-[10px] font-medium lowercase tracking-[0.06em] text-accent-fg">
                         <span className="dot-live !size-[5.5px]" />
-                        bot telegram · gratis
+                        konek telegram · 1 klik
                       </p>
                       <h2 className="font-impact text-[38px] leading-[0.98] text-text sm:text-[48px]">
                         garap rapi. <span className="text-accent">tanpa ribet.</span>
                       </h2>
                       <p className="max-w-lg font-mono text-[13px] leading-relaxed text-muted">
-                        radar peluang dari <em className="text-text">3 grup telegram</em>. misi digabung otomatis.{" "}
-                        <span className="text-text font-semibold">tanpa google.</span>{" "}
-                        <span className="text-text font-semibold">tanpa wallet.</span> cukup bot lo.
+                        klik <em className="text-text">start</em> sekali di bot resmi Telegram. <span className="font-semibold text-text">tanpa wallet. tanpa bikin bot.</span> semua garapan &amp; streak ke-track di sana.
                       </p>
                     </div>
 
@@ -613,27 +606,19 @@ export default function Dashboard() {
                         <span className="font-mono text-[11px] italic text-muted">peluang aktif.</span>
                       </div>
                       <div className="flex items-baseline gap-2">
-                        <span className="font-impact text-[30px] leading-none text-text">hp &amp; pc</span>
-                        <span className="font-mono text-[11px] italic text-muted">auto sync.</span>
+                        <span className="font-impact text-[30px] leading-none text-text">1 klik</span>
+                        <span className="font-mono text-[11px] italic text-muted">langsung terverifikasi.</span>
                       </div>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => openAuth("bot")}
+                        onClick={() => openAuth("telegram")}
                         className="btn-primary min-h-10 w-full justify-center px-5 font-mono text-[12.5px] font-bold lowercase sm:w-auto"
                       >
-                        mulai pakai bot
+                        masuk dengan telegram
                       </button>
-                      <a
-                        href="https://t.me/BotFather"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="btn-secondary min-h-10 flex-1 justify-center px-4 font-mono text-[12px] font-semibold lowercase text-accent-fg hover:border-accent/50 sm:flex-none"
-                      >
-                        @botfather ↗
-                      </a>
                       <button
                         type="button"
                         onClick={() => setTab("oppo")}
@@ -832,7 +817,7 @@ export default function Dashboard() {
                     calendar={calendar}
                     globalStreak={streak}
                     isGuest={isGuest}
-                    onRequireAuth={() => openAuth("bot")}
+                    onRequireAuth={() => openAuth("telegram")}
                   />
                 </section>
 
@@ -852,7 +837,7 @@ export default function Dashboard() {
                     calendar={calendar}
                     globalStreak={streak}
                     isGuest={isGuest}
-                    onRequireAuth={() => openAuth("bot")}
+                    onRequireAuth={() => openAuth("telegram")}
                   />
 
                   <div data-tge-radar>
@@ -920,7 +905,7 @@ export default function Dashboard() {
           ) : tab === "news" ? (
             <NewsPanel isAdmin={Boolean(auth?.workspace?.isAdmin)} isAuthed={Boolean(auth?.authenticated)} />
           ) : tab === "oppo" ? (
-            <OpportunitiesPanel initialQuery={oppoInitQ} onChanged={load} onRequireAuth={() => openAuth("bot")} />
+            <OpportunitiesPanel initialQuery={oppoInitQ} onChanged={load} onRequireAuth={() => openAuth("telegram")} />
           ) : (
             <SettingsPanel onChanged={load} isAdmin={Boolean(auth?.workspace?.isAdmin)} />
           )}

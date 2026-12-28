@@ -6,7 +6,6 @@ import type { PublicWorkspace, SessionInfo } from "@/lib/workspaceAuth";
 import { BezelCard, SPRING_SNAPPY } from "./MotionPrimitives";
 import { useTheme } from "./ThemeAmbient";
 import { useToast } from "./ui/Toast";
-import RubberSegment from "./reactbits/RubberSegment";
 import SpecularButton from "./reactbits/SpecularButton";
 import BrandLogo from "./BrandLogo";
 
@@ -18,141 +17,26 @@ export interface AuthStatePayload {
   localMode: boolean;
 }
 
-export type AuthTab = "bot" | "device";
+export type AuthTab = "telegram" | "wallet" | "bot" | "device";
 
-interface PendingBotPair {
+interface PendingLogin {
   nonce: string;
   code: string;
   botUsername: string;
-  botFirstName: string;
   deepLink: string;
+  devSimulatedAvailable: boolean;
 }
 
-const TOKEN_FORMAT_RE = /^\d{5,}:[A-Za-z0-9_-]{20,}$/;
-const EXAMPLE_PLACEHOLDER_TOKEN = "1234567890:AAH_CONTOH_BUKAN_TOKEN_ASLI_xY9z";
-
-function normalizeTokenInput(value: string): string {
-  let v = value.replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
-  v = v.replace(/^["'`]+|["'`]+$/g, "").trim();
-  const envMatch = v.match(/^(?:export\s+)?(?:TELEGRAM_)?BOT_TOKEN\s*=\s*(.+)$/i);
-  if (envMatch) v = envMatch[1].replace(/^["'`]+|["'`]+$/g, "").trim();
-  const urlMatch = v.match(/api\.telegram\.org\/bot([^/?#\s]+)/i);
-  if (urlMatch) v = urlMatch[1];
-  return v.replace(/[\r\n\t]+/g, "").trim();
-}
-
-function getTokenHint(raw: string): string | null {
-  const v = normalizeTokenInput(raw);
-  if (!v) return null;
-  if (v.startsWith("@") || /(?:^|\/\/)(?:t\.me|telegram\.me)\//i.test(v)) {
-    return "Itu username atau link bot, bukan token. Salin HTTP API Token dari @BotFather (format: 123456789:AAH…).";
-  }
-  if (/^\d{4,}$/.test(v)) {
-    return "Kurang bagian setelah titik dua (:). Salin seluruh token dari @BotFather (format: 123456789:AAH…).";
-  }
-  if (v === EXAMPLE_PLACEHOLDER_TOKEN) {
-    return "Itu hanya contoh ilustrasi. Buat bot Anda di @BotFather lalu salin token aslinya.";
-  }
-  if (!TOKEN_FORMAT_RE.test(v) && v.length >= 6) {
-    return "Format belum cocok. Pastikan tidak ada spasi tambahan. Contoh: 123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";
-  }
-  return null;
-}
-
-function formatRelative(iso: string): string {
-  const t = Date.parse(iso.includes("T") ? iso : `${iso.replace(" ", "T")}Z`);
-  if (Number.isNaN(t)) return iso;
-  const mins = Math.max(0, Math.round((Date.now() - t) / 60_000));
-  if (mins < 1) return "baru saja";
-  if (mins < 60) return `${mins}m lalu`;
-  const hrs = Math.round(mins / 60);
-  if (hrs < 24) return `${hrs}j lalu`;
-  return `${Math.round(hrs / 24)}h lalu`;
-}
-
-function SvgIcon({ children, size = 14, className = "" }: { children: React.ReactNode; size?: number; className?: string }) {
+function IconTelegram({ size = 16 }: { size?: number }) {
   return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.9}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className={`shrink-0 ${className}`.trim()}
-    >
-      {children}
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="shrink-0">
+      <path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z" />
     </svg>
   );
 }
 
-const IconCopy = () => (
-  <SvgIcon size={12}>
-    <rect x="9" y="9" width="13" height="13" rx="2.5" />
-    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-  </SvgIcon>
-);
-
-const IconCheck = () => (
-  <SvgIcon size={12}>
-    <path d="M20 6 9 17l-5-5" />
-  </SvgIcon>
-);
-
-const IconClipboard = () => (
-  <SvgIcon size={13}>
-    <rect x="8" y="2" width="8" height="4" rx="1" />
-    <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
-  </SvgIcon>
-);
-
-const IconLock = () => (
-  <SvgIcon size={11.5}>
-    <rect x="4" y="11" width="16" height="10" rx="2.5" />
-    <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-  </SvgIcon>
-);
-
-const IconExternal = () => (
-  <SvgIcon size={12}>
-    <path d="M15 3h6v6" />
-    <path d="M10 14 21 3" />
-    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-  </SvgIcon>
-);
-
-const IconChevron = ({ open }: { open: boolean }) => (
-  <SvgIcon size={13} className={`transition-transform duration-200 ${open ? "rotate-180" : ""}`}>
-    <path d="m6 9 6 6 6-6" />
-  </SvgIcon>
-);
-
-const IconTelegram = ({ size = 14 }: { size?: number }) => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth={1.9}
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-    className="shrink-0"
-  >
-    <path d="m22 2-7 20-4-9-9-4Z" />
-    <path d="M22 2 11 13" />
-  </svg>
-);
-
 export function AuthPanel({
   auth,
-  initialTab = "bot",
   onAuthenticated,
   onClose,
   standalone = false,
@@ -166,22 +50,14 @@ export function AuthPanel({
   const { theme } = useTheme();
   const isLight = theme === "light";
   const toast = useToast();
-  const tokenInputRef = useRef<HTMLInputElement>(null);
 
-  const [tab, setTab] = useState<AuthTab>(initialTab);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [pasteNotice, setPasteNotice] = useState("");
-  const [copiedNewbot, setCopiedNewbot] = useState(false);
-  const [guideExpanded, setGuideExpanded] = useState(false);
-  const [previewOpen, setPreviewOpen] = useState(false);
-  const [faqOpen, setFaqOpen] = useState(false);
-
-  // Bot pairing state
-  const [botToken, setBotToken] = useState("");
-  const [pendingBot, setPendingBot] = useState<PendingBotPair | null>(null);
-  const [connectedBot, setConnectedBot] = useState<string | null>(null);
+  const [pending, setPending] = useState<PendingLogin | null>(null);
+  const [verifiedLabel, setVerifiedLabel] = useState<string | null>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const isAuthed = Boolean(auth?.authenticated);
 
   useEffect(() => {
     return () => {
@@ -189,55 +65,46 @@ export function AuthPanel({
     };
   }, []);
 
-  // Cross-device state
-  const [pairCode, setPairCode] = useState<{ code: string; formattedCode: string } | null>(null);
-  const [approveCode, setApproveCode] = useState("");
-  const [magicBotUser, setMagicBotUser] = useState("");
-  const [magicPreview, setMagicPreview] = useState<string | null>(null);
-
-  const isAuthed = Boolean(auth?.authenticated);
-  const showGuide = !isAuthed || guideExpanded;
-  const inlineHint = getTokenHint(botToken);
-
   const finishAuth = useCallback(
-    async (msg: string, botUsername?: string | null) => {
-      const cleanUser = (botUsername ?? "").replace(/^@/, "");
-      toast(msg, "done");
-      setConnectedBot(cleanUser || "bot");
+    async (label: string) => {
+      setVerifiedLabel(label);
+      toast(`Terverifikasi sebagai ${label}!`, "done");
       if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
       if (standalone) {
         closeTimerRef.current = setTimeout(() => {
           void onAuthenticated();
-        }, 1600);
+        }, 1450);
         return;
       }
-      // Refresh dashboard immediately behind the modal, then auto-close cleanly
       await onAuthenticated();
       closeTimerRef.current = setTimeout(() => {
         onClose?.();
-      }, 1600);
+      }, 1450);
     },
     [onAuthenticated, onClose, standalone, toast],
   );
 
-  // Auto-poll pairing status every 1.5s when waiting for real bot START click in Telegram
+  // Auto-poll verification every 1.5s while user presses START in Telegram
   useEffect(() => {
-    if (!pendingBot) return;
+    if (!pending) return;
     let cancelled = false;
     const t = setInterval(async () => {
       if (cancelled) return;
       try {
-        const res = await fetch("/api/auth/bot/confirm", {
+        const res = await fetch("/api/auth/tg/poll", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ nonce: pendingBot.nonce }),
+          body: JSON.stringify({ nonce: pending.nonce }),
         });
         const data = await res.json().catch(() => null);
-        if (!cancelled && res.ok && data?.ok) {
+        if (!cancelled && res.ok && data?.verified) {
           clearInterval(t);
-          setPendingBot(null);
-          const uname = data.workspace?.botUsername ?? pendingBot.botUsername;
-          await finishAuth(`Anda sudah terkoneksi dengan bot Telegram Anda (@${uname})!`, uname);
+          setPending(null);
+          await finishAuth(data.workspace?.label || "Telegram");
+        } else if (!cancelled && data?.expired) {
+          clearInterval(t);
+          setPending(null);
+          setErr(data.error || "Sesi login kedaluwarsa. Coba lagi.");
         }
       } catch {
         /* ignore transient poll error */
@@ -247,189 +114,45 @@ export function AuthPanel({
       cancelled = true;
       clearInterval(t);
     };
-  }, [pendingBot, finishAuth]);
+  }, [pending, finishAuth]);
 
-  // Poll 6-digit pairing code status when laptop displays a code
-  useEffect(() => {
-    if (!pairCode) return;
-    const t = setInterval(async () => {
-      const r = await fetch(`/api/auth/pair?code=${pairCode.code}`).then((x) => x.json()).catch(() => null);
-      if (r?.status === "paired") {
-        clearInterval(t);
-        setPairCode(null);
-        await finishAuth(
-          "Anda sudah terkoneksi dengan bot Telegram Anda!",
-          r?.workspace?.botUsername,
-        );
-      }
-    }, 2000);
-    return () => clearInterval(t);
-  }, [pairCode, finishAuth]);
-
-  async function copyNewbotCommand() {
+  async function startTelegramLogin() {
+    setErr("");
+    setBusy(true);
     try {
-      await navigator.clipboard.writeText("/newbot");
-      setCopiedNewbot(true);
-      toast("Perintah /newbot disalin — tempel ke chat @BotFather.", "done");
-      setTimeout(() => setCopiedNewbot(false), 1800);
-    } catch {
-      toast("Salin manual: ketik /newbot di @BotFather.", "info");
+      const res = await fetch("/api/auth/tg/start", { method: "POST" });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || "Gagal memulai login Telegram.");
+      }
+      setPending(data);
+    } catch (e) {
+      setErr((e as Error)?.message || "Gagal memulai login Telegram.");
+    } finally {
+      setBusy(false);
     }
   }
 
-  async function pasteTokenFromClipboard() {
+  async function checkNow(simulateStart = false) {
+    if (!pending) return;
     setErr("");
-    setPasteNotice("");
+    setBusy(true);
     try {
-      if (!navigator.clipboard?.readText) {
-        throw new Error("unavailable");
-      }
-      const text = await navigator.clipboard.readText();
-      const cleaned = normalizeTokenInput(text);
-      if (!cleaned) {
-        setPasteNotice("Clipboard kosong — salin HTTP API Token dari @BotFather dulu.");
-        tokenInputRef.current?.focus();
-        return;
-      }
-      setBotToken(cleaned);
-      const hint = getTokenHint(cleaned);
-      if (hint) {
-        setPasteNotice("");
-        toast("Teks ditempel — cek format token di bawah kolom.", "info");
+      const res = await fetch("/api/auth/tg/poll", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nonce: pending.nonce, simulateStart }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || "Belum terverifikasi.");
+      if (data?.verified) {
+        setPending(null);
+        await finishAuth(data.workspace?.label || "Telegram");
       } else {
-        toast("Token ditempel. Klik Hubungkan & Masuk!", "done");
-      }
-      tokenInputRef.current?.focus();
-    } catch {
-      setPasteNotice("Akses clipboard diblokir browser — tekan Ctrl+V atau tahan lalu Tempel di kolom.");
-      tokenInputRef.current?.focus();
-    }
-  }
-
-  async function startBotPair(e: React.FormEvent) {
-    e.preventDefault();
-    const cleaned = normalizeTokenInput(botToken);
-    if (!cleaned) {
-      setErr("Tempel HTTP API Token dari @BotFather dulu (format: 123456789:AAH…).");
-      tokenInputRef.current?.focus();
-      return;
-    }
-    const hint = getTokenHint(cleaned);
-    if (hint) {
-      setErr(hint);
-      tokenInputRef.current?.focus();
-      return;
-    }
-    setErr("");
-    setPasteNotice("");
-    setBusy(true);
-    try {
-      const res = await fetch("/api/auth/bot/connect", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: cleaned }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || "Token bot ditolak oleh Telegram.");
-      // Bot lama yang sudah pernah verifikasi → langsung masuk tanpa klik START ulang!
-      if (data?.instantLogin) {
-        setBotToken("");
-        const uname = data.botUsername ?? data.workspace?.botUsername;
-        await finishAuth(`Anda sudah terkoneksi dengan bot Telegram Anda (@${uname})!`, uname);
-        return;
-      }
-      setPendingBot(data);
-      setBotToken("");
-    } catch (e) {
-      setErr((e as Error).message || "Gagal memverifikasi token bot.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function confirmBotPair() {
-    if (!pendingBot) return;
-    setErr("");
-    setBusy(true);
-    try {
-      const res = await fetch("/api/auth/bot/confirm", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ nonce: pendingBot.nonce }),
-      });
-      const data = await res.json();
-      if (data?.pending) {
-        toast(data.message || "Belum terdeteksi klik START — buka bot di Telegram lalu klik START.", "info");
-        return;
-      }
-      if (!res.ok) throw new Error(data?.error || "Gagal konfirmasi bot.");
-      setPendingBot(null);
-      const uname = data.workspace?.botUsername ?? pendingBot.botUsername;
-      await finishAuth(`Anda sudah terkoneksi dengan bot Telegram Anda (@${uname})!`, uname);
-    } catch (e) {
-      setErr((e as Error).message || "Gagal konfirmasi bot.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function generatePairCode() {
-    setErr("");
-    setBusy(true);
-    try {
-      const res = await fetch("/api/auth/pair", { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || "Gagal buat kode.");
-      setPairCode({ code: data.code, formattedCode: data.formattedCode });
-    } catch (e) {
-      setErr((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function approvePairCode(e: React.FormEvent) {
-    e.preventDefault();
-    setErr("");
-    setBusy(true);
-    try {
-      const res = await fetch("/api/auth/pair", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: approveCode }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || "Kode tidak valid.");
-      setApproveCode("");
-      toast(`Kode ${data.code} diizinkan! Perangkat baru otomatis masuk.`, "done");
-    } catch (e) {
-      setErr((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function requestMagicLink(e?: React.FormEvent) {
-    e?.preventDefault();
-    setErr("");
-    setBusy(true);
-    setMagicPreview(null);
-    try {
-      const res = await fetch("/api/auth/magic", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ botUsername: magicBotUser.trim() || undefined }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || "Gagal bikin Magic Link.");
-      if (data.sentToTelegram) {
-        toast("Magic Link terkirim ke chat bot Telegram lo! (Berlaku 5 menit)", "done");
-      } else if (data.magicUrl) {
-        setMagicPreview(data.magicUrl);
-        toast("Magic Link siap dipakai (berlaku 5 menit).", "done");
+        toast("Belum terdeteksi klik START di Telegram — coba tekan START dulu.", "info");
       }
     } catch (e) {
-      setErr((e as Error).message);
+      setErr((e as Error)?.message || "Gagal cek verifikasi.");
     } finally {
       setBusy(false);
     }
@@ -444,22 +167,20 @@ export function AuthPanel({
         body: JSON.stringify({ scope }),
       });
       await onAuthenticated();
-      toast(scope === "all" ? "Semua sesi perangkat diputus." : "Keluar ke mode Guest publik.", "info");
+      toast(scope === "all" ? "Semua sesi perangkat diputus." : "Berhasil keluar.", "info");
       onClose?.();
     } finally {
       setBusy(false);
     }
   }
 
-  const normalizedInput = normalizeTokenInput(botToken);
-  const canSubmitToken = Boolean(normalizedInput) && !busy;
-
-  if (connectedBot !== null) {
+  // Verified celebration screen -> auto-closes to reveal dashboard
+  if (verifiedLabel !== null) {
     return (
       <BezelCard
         tilt={false}
         glow="hero"
-        className="w-full max-w-[520px]"
+        className="w-full max-w-[440px]"
         coreClassName="hero-command-core flex flex-col items-center gap-4 p-6 text-center sm:p-8"
       >
         <motion.div
@@ -469,40 +190,26 @@ export function AuthPanel({
           className="grid size-14 place-items-center rounded-full border border-done/50 bg-done/15 text-done-fg shadow-[0_0_28px_-6px_var(--done)]"
           aria-hidden="true"
         >
-          <svg
-            width="26"
-            height="26"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
             <path d="m5 12.5 4.5 4.5L19 7.5" />
           </svg>
         </motion.div>
 
         <div className="space-y-1.5">
-          <h2 className="font-impact text-[30px] leading-none text-text">
-            terkoneksi<span className="text-done">.</span>
+          <h2 className="font-impact text-[32px] leading-none text-text">
+            terverifikasi<span className="text-done">.</span>
           </h2>
           <p className="font-mono text-[12px] leading-relaxed text-muted">
-            {connectedBot && connectedBot !== "bot" ? (
-              <>
-                anda sudah terkoneksi dengan bot telegram anda (<span className="font-semibold text-done-fg">@{connectedBot}</span>). <em className="text-faint">membuka dashboard…</em>
-              </>
-            ) : (
-              <>anda sudah terkoneksi dengan bot telegram anda. <em className="text-faint">membuka dashboard…</em></>
-            )}
+            akun <span className="font-semibold text-done-fg">{verifiedLabel}</span> udah terhubung ke bot pusat.{" "}
+            <em className="text-faint">membuka dashboard…</em>
           </p>
         </div>
 
-        <div className="h-1.5 w-full max-w-[240px] overflow-hidden rounded-full bg-surface-2">
+        <div className="h-1.5 w-full max-w-[220px] overflow-hidden rounded-full bg-surface-2">
           <motion.div
             initial={{ scaleX: 0 }}
             animate={{ scaleX: 1 }}
-            transition={{ duration: 1.55, ease: "easeInOut" }}
+            transition={{ duration: 1.4, ease: "easeInOut" }}
             className="h-full origin-left rounded-full bg-done"
           />
         </div>
@@ -514,9 +221,9 @@ export function AuthPanel({
             if (standalone) void onAuthenticated();
             else onClose?.();
           }}
-          className="btn-primary min-h-10 cursor-pointer px-5 text-[13px] font-bold"
+          className="btn-primary min-h-10 cursor-pointer px-5 font-mono text-[12px] font-bold lowercase"
         >
-          Buka Dashboard Sekarang →
+          buka dashboard →
         </button>
       </BezelCard>
     );
@@ -526,8 +233,8 @@ export function AuthPanel({
     <BezelCard
       tilt={false}
       glow="hero"
-      className={standalone ? "w-full max-w-[520px]" : "w-full max-w-[520px]"}
-      coreClassName="hero-command-core space-y-4 overflow-x-clip p-4 sm:p-6"
+      className="w-full max-w-[440px]"
+      coreClassName="hero-command-core space-y-4 p-5 sm:p-6"
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-3">
@@ -535,12 +242,10 @@ export function AuthPanel({
           <BrandLogo size={42} />
           <div className="min-w-0">
             <h2 className="font-impact text-[26px] leading-none text-text">
-              {isAuthed ? "perangkat aktif." : "konek bot."}
+              {isAuthed ? "akun aktif." : "konek telegram."}
             </h2>
             <p className="mt-1 font-mono text-[11px] italic text-muted">
-              {isAuthed
-                ? `${auth?.workspace?.label}`
-                : "tanpa google. tanpa wallet."}
+              {isAuthed ? auth?.workspace?.label : "tanpa wallet. tanpa bikin bot."}
             </p>
           </div>
         </div>
@@ -556,22 +261,6 @@ export function AuthPanel({
         )}
       </div>
 
-      {/* Mode Tabs */}
-      <RubberSegment
-        value={tab}
-        onChange={(next) => {
-          setTab(next);
-          setErr("");
-          setPasteNotice("");
-        }}
-        fullWidth
-        ariaLabel="Metode masuk Telegram"
-        items={[
-          { value: "bot", label: "Bot Telegram" },
-          { value: "device", label: "Perangkat Lain" },
-        ]}
-      />
-
       {err && (
         <div
           role="alert"
@@ -581,445 +270,162 @@ export function AuthPanel({
         </div>
       )}
 
-      {/* TAB 1: TELEGRAM BOT TOKEN (PRIMARY) */}
-      {tab === "bot" && (
+      {/* Logged-in Account Summary */}
+      {isAuthed ? (
         <div className="space-y-3">
-          {!pendingBot ? (
-            <>
-              {/* Logged-in compact workspace summary + toggle to expand bot setup */}
-              {isAuthed && (
-                <button
-                  type="button"
-                  onClick={() => setGuideExpanded((v) => !v)}
-                  className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[11px] border border-border bg-well/70 px-3 py-2 text-left text-xs transition-colors hover:border-border-strong hover:bg-surface-2"
-                >
-                  <span className="font-medium text-text">
-                    {guideExpanded ? "Sembunyikan panduan token" : "Ganti atau hubungkan bot Telegram lain"}
-                  </span>
-                  <IconChevron open={guideExpanded} />
-                </button>
-              )}
-
-              {/* Compact @BotFather Setup (always visible for guests, collapsible when logged in) */}
-              {showGuide && (
-                <div className="space-y-3">
-                  {/* Prominent Direct CTA to @BotFather */}
-                  <a
-                    href="https://t.me/BotFather"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn-primary flex min-h-10 w-full items-center justify-center gap-2 rounded-[12px] px-4 text-[13px] font-bold shadow-xs"
-                  >
-                    <IconTelegram size={15} />
-                    <span>buka @botfather ↗</span>
-                  </a>
-
-                  {/* Concise 4-Step blood-lang Mono Checklist */}
-                  <ol className="space-y-1.5 rounded-[12px] border border-border bg-well/75 px-3 py-2.5 font-mono text-[11.5px] leading-snug text-text">
-                    <li className="flex items-center gap-2.5">
-                      <span className="text-[10px] font-bold text-accent-fg tabular-nums">01</span>
-                      <span className="min-w-0 flex-1 text-muted">buka <em className="text-text">@botfather</em>, tekan <strong className="text-text">start</strong>.</span>
-                    </li>
-                    <li className="flex items-center gap-2.5">
-                      <span className="text-[10px] font-bold text-faint tabular-nums">02</span>
-                      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-muted">
-                        <span>kirim</span>
-                        <button
-                          type="button"
-                          onClick={() => void copyNewbotCommand()}
-                          title="Salin /newbot"
-                          className={`inline-flex cursor-pointer items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10.5px] font-semibold transition-colors ${
-                            copiedNewbot
-                              ? "border-done/45 bg-done/15 text-done-fg"
-                              : "border-accent/40 bg-accent/10 text-accent-fg hover:border-accent/65"
-                          }`}
-                        >
-                          <span>{copiedNewbot ? "tersalin" : "/newbot"}</span>
-                          {copiedNewbot ? <IconCheck /> : <IconCopy />}
-                        </button>
-                        <span>, akhiran <em className="text-accent-fg">bot</em>.</span>
-                      </span>
-                    </li>
-                    <li className="flex items-center gap-2.5">
-                      <span className="text-[10px] font-bold text-faint tabular-nums">03</span>
-                      <span className="min-w-0 flex-1 text-muted">salin <strong className="text-text">http api token</strong>.</span>
-                    </li>
-                    <li className="flex items-center gap-2.5">
-                      <span className="text-[10px] font-bold text-done-fg tabular-nums">04</span>
-                      <span className="min-w-0 flex-1 text-muted">tempel &amp; klik <strong className="text-done-fg">masuk</strong>.</span>
-                    </li>
-                  </ol>
-
-                  {/* Token Form */}
-                  <form onSubmit={startBotPair} className="space-y-2.5">
-                    <div className="space-y-1.5">
-                      <label htmlFor="bot-token-input" className="block font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-faint">
-                        HTTP API Token
-                      </label>
-                      <div
-                        className={`flex items-center gap-1.5 rounded-[12px] border bg-well px-1.5 py-1 transition-colors focus-within:border-accent/65 ${
-                          inlineHint && botToken.trim() ? "border-warn/55" : "border-border"
-                        }`}
-                      >
-                        <input
-                          id="bot-token-input"
-                          ref={tokenInputRef}
-                          value={botToken}
-                          onChange={(e) => {
-                            setBotToken(e.target.value);
-                            if (err) setErr("");
-                            if (pasteNotice) setPasteNotice("");
-                          }}
-                          placeholder="123456789:AAH…"
-                          className="min-h-9 min-w-0 flex-1 bg-transparent px-2 font-mono text-xs text-text placeholder:text-faint focus:outline-none"
-                          autoComplete="off"
-                          spellCheck={false}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => void pasteTokenFromClipboard()}
-                          className="inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-[8px] border border-border-strong bg-surface px-2.5 font-mono text-[10.5px] font-semibold text-text transition-colors hover:border-accent/50 hover:text-accent-fg"
-                        >
-                          <IconClipboard />
-                          <span>Tempel</span>
-                        </button>
-                      </div>
-
-                      {inlineHint && !err && (
-                        <p className="font-mono text-[10.5px] leading-snug text-warn-fg">
-                          {inlineHint}
-                        </p>
-                      )}
-                      {pasteNotice && !inlineHint && !err && (
-                        <p className="font-mono text-[10.5px] leading-snug text-muted">
-                          {pasteNotice}
-                        </p>
-                      )}
-
-                      <p className="flex items-center gap-1.5 font-mono text-[10px] text-faint">
-                        <IconLock />
-                        <span>Terenkripsi AES-256-GCM</span>
-                      </p>
-                    </div>
-
-                    <SpecularButton
-                      type="submit"
-                      disabled={!canSubmitToken}
-                      tint={isLight ? "#2563eb" : "#e84b27"}
-                      lineColor={isLight ? "#bfdbfe" : "#ffd2c4"}
-                      className="min-h-10 w-full text-[13px]"
-                    >
-                      {busy ? "memverifikasi…" : "hubungkan & masuk"}
-                    </SpecularButton>
-                  </form>
-
-                  {/* Collapsible Helpers Row: Contoh Token & FAQ */}
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPreviewOpen((v) => !v);
-                        if (!previewOpen) setFaqOpen(false);
-                      }}
-                      aria-expanded={previewOpen}
-                      className="flex min-h-8 cursor-pointer items-center justify-between gap-1.5 rounded-[10px] border border-border bg-well/55 px-2.5 text-[11px] font-medium text-muted transition-colors hover:border-border-strong hover:text-text"
-                    >
-                      <span>contoh token</span>
-                      <IconChevron open={previewOpen} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFaqOpen((v) => !v);
-                        if (!faqOpen) setPreviewOpen(false);
-                      }}
-                      aria-expanded={faqOpen}
-                      className="flex min-h-8 cursor-pointer items-center justify-between gap-1.5 rounded-[10px] border border-border bg-well/55 px-2.5 text-[11px] font-medium text-muted transition-colors hover:border-border-strong hover:text-text"
-                    >
-                      <span>faq singkat</span>
-                      <IconChevron open={faqOpen} />
-                    </button>
-                  </div>
-
-                  <AnimatePresence initial={false}>
-                    {previewOpen && (
-                      <motion.div
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: "auto", opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        transition={{ duration: 0.18 }}
-                        className="overflow-hidden"
-                      >
-                        <div className="rounded-[12px] border border-border bg-surface p-3 text-[11px] shadow-xs">
-                          <p className="text-muted">Use this token to access the HTTP API:</p>
-                          <code className="mt-1.5 block break-all rounded-[8px] border border-dashed border-done/55 bg-done/10 px-2 py-1.5 font-mono text-[10.5px] font-semibold text-text select-none">
-                            {EXAMPLE_PLACEHOLDER_TOKEN}
-                          </code>
-                          <p className="mt-1 font-mono text-[9.5px] text-faint">Ilustrasi saja — bukan token asli.</p>
-                        </div>
-                      </motion.div>
-                    )}
-
-                    {faqOpen && (
-                      <motion.div
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: "auto", opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        transition={{ duration: 0.18 }}
-                        className="overflow-hidden"
-                      >
-                        <div className="space-y-2 rounded-[12px] border border-border bg-well/65 p-3 text-[11.5px] leading-snug text-muted">
-                          <p>
-                            <strong className="text-text">Username dipakai?</strong> Tambah angka, wajib akhiran <code className="font-mono text-accent-fg">bot</code>.
-                          </p>
-                          <p>
-                            <strong className="text-text">Token ditolak?</strong> Salin kode penuh (<code className="font-mono text-text">angka:huruf</code>), bukan <code className="font-mono text-text">@username</code>.
-                          </p>
-                          <p>
-                            <strong className="text-text">Aman?</strong> Ya — tanpa password, tanpa Google, tanpa wallet.
-                          </p>
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
-              )}
-            </>
-          ) : (
-            /* Waiting Screen for Brand-New Bot Pairing */
-            <div className="space-y-3 rounded-[14px] border border-done/35 bg-done/10 p-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="grid size-7 shrink-0 place-items-center rounded-[9px] bg-done/18 text-done-fg">
-                    <IconTelegram size={14} />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="truncate font-display text-[15px] font-bold leading-tight text-text">
-                      @{pendingBot.botUsername}
-                    </p>
-                    <p className="font-mono text-[10px] text-faint">
-                      Kode pairing: <span className="text-muted">{pendingBot.code}</span>
-                    </p>
-                  </div>
-                </div>
-                <span className="shrink-0 rounded-full border border-done/40 bg-surface px-2 py-0.5 font-mono text-[9.5px] font-semibold text-done-fg">
-                  TERVERIFIKASI
-                </span>
-              </div>
-
-              <a
-                href={pendingBot.deepLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn-primary min-h-11 w-full justify-center gap-2 text-[13px] font-bold"
-              >
-                <IconTelegram size={15} />
-                <span>Buka @{pendingBot.botUsername} &amp; Klik START</span>
-                <IconExternal />
-              </a>
-              <p className="flex items-center justify-center gap-2 rounded-[9px] border border-done/25 bg-surface/65 px-3 py-2 font-mono text-[11px] font-medium text-done-fg">
-                <span className="dot-live !size-[6px]" />
-                <span>Menunggu klik START di @{pendingBot.botUsername}…</span>
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-[10px] border border-border bg-well/75 p-2.5 text-center">
+              <p className="font-mono text-[9.5px] uppercase text-faint">Garapan</p>
+              <p className="mt-0.5 font-impact text-[22px] leading-none text-text tabular-nums">
+                {auth?.stats?.projects ?? 0}
               </p>
+            </div>
+            <div className="rounded-[10px] border border-border bg-well/75 p-2.5 text-center">
+              <p className="font-mono text-[9.5px] uppercase text-faint">Task</p>
+              <p className="mt-0.5 font-impact text-[22px] leading-none text-done-fg tabular-nums">
+                {auth?.stats?.tasks ?? 0}
+              </p>
+            </div>
+            <div className="rounded-[10px] border border-border bg-well/75 p-2.5 text-center">
+              <p className="font-mono text-[9.5px] uppercase text-faint">Wallet</p>
+              <p className="mt-0.5 font-impact text-[22px] leading-none text-accent-fg tabular-nums">
+                {auth?.stats?.wallets ?? 0}
+              </p>
+            </div>
+          </div>
 
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void confirmBotPair()}
-                  className="btn-secondary min-h-9 flex-1 text-xs font-semibold text-text hover:border-done/45 hover:text-done-fg"
-                >
-                  {busy ? "Mengecek Telegram…" : "Saya Sudah Klik START"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPendingBot(null);
-                    setErr("");
-                  }}
-                  className="btn-secondary min-h-9 px-3 text-xs text-muted hover:text-text"
-                >
-                  Ganti Token
-                </button>
-              </div>
+          {auth?.sessions && auth.sessions.length > 0 && (
+            <div className="space-y-1.5 rounded-[12px] border border-border bg-well/65 p-3">
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-faint">
+                Perangkat aktif ({auth.sessions.length})
+              </p>
+              <ul className="space-y-1 text-[11.5px] text-muted">
+                {auth.sessions.slice(0, 4).map((s) => (
+                  <li key={s.tokenHash} className="flex items-center justify-between gap-2 font-mono text-[11px]">
+                    <span className="truncate">{s.deviceLabel}</span>
+                    {s.current && (
+                      <span className="rounded-full bg-done/15 px-2 py-0.5 text-[9.5px] font-semibold text-done-fg">
+                        aktif
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
-        </div>
-      )}
 
-      {/* TAB 2: PERANGKAT LAIN (MAGIC LINK + 6-DIGIT PAIR CODE) */}
-      {tab === "device" && (
-        <div className="space-y-3">
-          <p className="text-[11px] text-faint">
-            Sudah login di perangkat lain? Gunakan Magic Link atau kode 6 digit.
-          </p>
-
-          {/* Magic Link */}
-          <form onSubmit={requestMagicLink} className="space-y-2 rounded-[12px] border border-border bg-well/70 p-3">
-            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-faint">
-              1 · Magic Link Telegram (5 Menit, 1× Pakai)
-            </p>
-            {!isAuthed && (
-              <input
-                value={magicBotUser}
-                onChange={(e) => setMagicBotUser(e.target.value)}
-                placeholder="@username_bot lo"
-                className="input-well min-h-9 w-full px-3 font-mono text-xs"
-              />
-            )}
-            <button type="submit" disabled={busy} className="btn-secondary min-h-9 w-full text-xs font-semibold text-text">
-              {busy
-                ? "Membuat link…"
-                : isAuthed
-                  ? "Buat Magic Link untuk HP/Laptop Lain"
-                  : "Kirim Magic Link ke Bot"}
-            </button>
-            {magicPreview && (
-              <a
-                href={magicPreview}
-                className="block truncate rounded-lg border border-done/35 bg-done/10 px-2.5 py-1.5 font-mono text-[10.5px] text-done-fg hover:underline"
-              >
-                Klik tes Magic Link → {magicPreview}
-              </a>
-            )}
-          </form>
-
-          {/* 6-Digit Pairing Code */}
-          <div className="space-y-2 rounded-[12px] border border-border bg-well/70 p-3">
-            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-faint">
-              2 · Kode Pairing 6 Digit
-            </p>
-            {isAuthed ? (
-              <form onSubmit={approvePairCode} className="flex gap-2">
-                <input
-                  value={approveCode}
-                  onChange={(e) => setApproveCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                  placeholder="6 digit dr laptop"
-                  className="input-well min-h-9 flex-1 px-3 font-mono text-xs tracking-widest"
-                />
-                <button
-                  type="submit"
-                  disabled={busy || approveCode.length !== 6}
-                  className="btn-secondary min-h-9 px-3 text-xs font-semibold text-done-fg"
-                >
-                  Izinkan
-                </button>
-              </form>
-            ) : pairCode ? (
-              <div className="rounded-[10px] border border-accent/35 bg-accent/10 p-3 text-center">
-                <p className="font-mono text-[24px] font-bold tracking-[0.22em] text-accent-fg">
-                  {pairCode.formattedCode}
-                </p>
-                <p className="mt-1 text-[11px] text-muted">
-                  Ketik <span className="font-mono text-text">/pair {pairCode.code}</span> di bot HP lo — halaman ini auto-masuk.
-                </p>
-              </div>
-            ) : (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void generatePairCode()}
-                className="btn-secondary min-h-9 w-full text-xs font-semibold text-text"
-              >
-                Tampilkan Kode Pairing 6 Digit
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Reconnect Banner when bot chat is not yet linked to a real Telegram chat */}
-      {isAuthed && auth?.workspace?.botSimulated && (
-        <div className="space-y-2 rounded-[12px] border border-warn/45 bg-warn/12 p-3 text-xs">
-          <p className="font-semibold text-warn-fg">
-            Bot @{auth.workspace.botUsername} belum terhubung ke chat Telegram asli
-          </p>
-          <p className="leading-relaxed text-muted">
-            Buka{" "}
-            <a
-              href={`https://t.me/${auth.workspace.botUsername}`}
-              target="_blank"
-              rel="noreferrer"
-              className="font-semibold text-text underline"
-            >
-              @{auth.workspace.botUsername} ↗
-            </a>{" "}
-            di Telegram lalu tekan <strong className="text-text">START</strong>, lalu klik tombol di bawah supaya notif &amp; kartu progres langsung masuk ke chat lo.
-          </p>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={async () => {
-              setErr("");
-              setBusy(true);
-              try {
-                const res = await fetch("/api/auth/bot/reconnect", { method: "POST" });
-                const data = await res.json();
-                if (!res.ok) {
-                  setErr(data?.error || "Belum ketemu chat masuk di bot.");
-                  return;
-                }
-                await finishAuth(`@${auth.workspace?.botUsername} tersambung! Cek pesan Telegram lo`);
-              } catch {
-                setErr("Gagal mendeteksi chat Telegram.");
-              } finally {
-                setBusy(false);
-              }
-            }}
-            className="btn-primary min-h-9 w-full text-xs"
-          >
-            {busy ? "Mengecek Telegram…" : "Deteksi Chat Telegram & Kirim Tes"}
-          </button>
-        </div>
-      )}
-
-      {/* Active Sessions & Logout (when logged in) */}
-      {isAuthed && auth && (
-        <div className="space-y-2.5 border-t border-border pt-3">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="font-mono uppercase tracking-[0.12em] text-faint">
-              Perangkat Aktif ({auth.sessions.length})
-            </span>
-            {auth.stats && (
-              <span className="font-mono text-muted">
-                {auth.stats.projects} garapan · {auth.stats.tasks} task
-              </span>
-            )}
-          </div>
-          <div className="max-h-28 space-y-1 overflow-y-auto">
-            {auth.sessions.map((s) => (
-              <div
-                key={s.tokenHash}
-                className="flex items-center justify-between rounded-lg border border-border bg-well/60 px-2.5 py-1.5 font-mono text-[10.5px]"
-              >
-                <span className="text-text">
-                  {s.deviceLabel}
-                  {s.current && <span className="ml-1.5 text-done-fg">• ini</span>}
-                </span>
-                <span className="text-faint">
-                  {s.authMethod} · {formatRelative(s.lastSeenAt)}
-                </span>
-              </div>
-            ))}
-          </div>
           <div className="flex gap-2">
             <button
               type="button"
               disabled={busy}
               onClick={() => void logout("one")}
-              className="btn-secondary min-h-9 flex-1 text-xs text-muted hover:text-text"
+              className="btn-secondary min-h-9 flex-1 font-mono text-[11.5px] lowercase text-muted hover:text-text"
             >
-              Keluar
+              keluar
             </button>
             <button
               type="button"
               disabled={busy}
               onClick={() => void logout("all")}
-              className="btn-secondary min-h-9 px-3 text-xs text-danger-fg hover:border-danger/50 hover:bg-danger/10"
+              className="btn-secondary min-h-9 flex-1 border-danger/35 font-mono text-[11.5px] lowercase text-danger-fg hover:bg-danger/10"
             >
-              Putus Semua
+              putus semua
             </button>
           </div>
+        </div>
+      ) : !pending ? (
+        /* Step 1: One single button to start Telegram verification */
+        <div className="space-y-3.5">
+          <div className="rounded-[13px] border border-border bg-well/75 p-4">
+            <p className="font-mono text-[12px] leading-relaxed text-muted">
+              klik tombol di bawah, lalu tekan <strong className="text-text">START</strong> sekali di bot resmi Telegram. akun lo <em className="text-text">langsung terverifikasi</em> dan semua garapan ke-track otomatis di sana.
+            </p>
+          </div>
+
+          <SpecularButton
+            type="button"
+            disabled={busy}
+            onClick={() => void startTelegramLogin()}
+            tint={isLight ? "#2563eb" : "#e84b27"}
+            lineColor={isLight ? "#bfdbfe" : "#ffd2c4"}
+            className="min-h-11 w-full gap-2 font-mono text-[13px] font-bold lowercase"
+          >
+            <IconTelegram size={16} />
+            <span>{busy ? "menyiapkan…" : "masuk dengan telegram"}</span>
+          </SpecularButton>
+
+          <p className="text-center font-mono text-[10px] text-faint">
+            gratis · tanpa konek wallet · tanpa password
+          </p>
+        </div>
+      ) : (
+        /* Step 2: Open central bot & click START — auto-detects & verifies */
+        <div className="space-y-3 rounded-[13px] border border-done/35 bg-done/10 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="grid size-7 shrink-0 place-items-center rounded-[9px] bg-done/18 text-done-fg">
+                <IconTelegram size={14} />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate font-display text-[14.5px] font-bold text-text">
+                  @{pending.botUsername}
+                </p>
+                <p className="font-mono text-[10px] text-faint">kode: {pending.code}</p>
+              </div>
+            </div>
+            <span className="shrink-0 rounded-full border border-done/40 bg-surface px-2 py-0.5 font-mono text-[9.5px] font-semibold text-done-fg">
+              1 klik
+            </span>
+          </div>
+
+          {pending.deepLink && (
+            <a
+              href={pending.deepLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-primary min-h-11 w-full justify-center gap-2 font-mono text-[12.5px] font-bold lowercase"
+            >
+              <IconTelegram size={15} />
+              <span>buka @{pending.botUsername} &amp; klik start ↗</span>
+            </a>
+          )}
+
+          <p className="flex items-center justify-center gap-2 rounded-[9px] border border-done/25 bg-surface/70 px-3 py-2 font-mono text-[11px] text-done-fg">
+            <span className="dot-live !size-[6px]" />
+            <span>menunggu klik START di telegram…</span>
+          </p>
+
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void checkNow(false)}
+              className="btn-secondary min-h-9 flex-1 font-mono text-[11.5px] font-semibold lowercase text-text"
+            >
+              saya sudah klik start
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPending(null);
+                setErr("");
+              }}
+              className="btn-secondary min-h-9 px-3 font-mono text-[11.5px] lowercase text-muted hover:text-text"
+            >
+              batal
+            </button>
+          </div>
+
+          {pending.devSimulatedAvailable && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void checkNow(true)}
+              className="w-full cursor-pointer rounded-[9px] border border-dashed border-warn/45 bg-warn/10 py-1.5 font-mono text-[10.5px] font-medium text-warn-fg hover:bg-warn/16"
+            >
+              simulasi verifikasi (khusus dev lokal)
+            </button>
+          )}
         </div>
       )}
     </BezelCard>
@@ -1029,7 +435,7 @@ export function AuthPanel({
 export function AuthModal({
   open,
   auth,
-  initialTab = "bot",
+  initialTab = "telegram",
   onAuthenticated,
   onClose,
 }: {
@@ -1051,7 +457,7 @@ export function AuthModal({
           className="fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto bg-black/65 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
-          aria-label="Masuk dengan Bot Telegram"
+          aria-label="Konek Telegram"
         >
           <motion.div
             initial={{ opacity: 0, y: 14, scale: 0.96 }}
@@ -1059,7 +465,7 @@ export function AuthModal({
             exit={{ opacity: 0, y: 10, scale: 0.97 }}
             transition={SPRING_SNAPPY}
             onClick={(e) => e.stopPropagation()}
-            className="my-auto w-full max-w-[520px]"
+            className="my-auto w-full max-w-[440px]"
           >
             <AuthPanel
               auth={auth}

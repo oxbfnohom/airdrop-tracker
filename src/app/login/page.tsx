@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { AuthPanel, type AuthStatePayload } from "@/components/AuthPanel";
 import BrandLogo from "@/components/BrandLogo";
 
-const TRUST_CHIPS = ["tanpa google", "tanpa wallet", "aes-256-gcm"] as const;
+const TRUST_CHIPS = ["tanpa wallet", "tanpa bikin bot", "1 klik start"] as const;
 
 export default function LoginPage() {
   const router = useRouter();
@@ -26,10 +26,10 @@ export default function LoginPage() {
       <div className="flex flex-col items-center gap-3 text-center">
         <BrandLogo size={52} />
         <h1 className="font-impact text-[38px] leading-[0.98] text-text sm:text-[50px]">
-          masuk pakai <span className="text-accent">bot.</span>
+          masuk <span className="text-accent">telegram.</span>
         </h1>
         <p className="max-w-md font-mono text-[12.5px] text-muted">
-          <em>1× pasang gratis.</em> semua progres &amp; streak ikut lo.
+          <em>klik start sekali di bot resmi.</em> semua garapan langsung ke-track.
         </p>
         <div className="flex flex-wrap items-center justify-center gap-2">
           {TRUST_CHIPS.map((chip) => (
