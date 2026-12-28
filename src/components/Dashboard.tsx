@@ -600,21 +600,21 @@ export default function Dashboard() {
                         konek telegram · 1 klik
                       </p>
                       <h2 className="font-impact text-[38px] leading-[0.98] text-text sm:text-[48px]">
-                        garap rapi. <span className="text-accent">tanpa ribet.</span>
+                        garap rapi <span className="text-accent">tanpa ribet</span>
                       </h2>
                       <p className="max-w-lg font-mono text-[13px] leading-relaxed text-muted">
-                        klik <em className="text-text">start</em> sekali di bot resmi Telegram. <span className="font-semibold text-text">tanpa wallet. tanpa bikin bot.</span> semua garapan &amp; streak ke-track di sana.
+                        klik <em className="text-text">start</em> sekali di bot resmi Telegram, <span className="font-semibold text-text">tanpa wallet &amp; tanpa bikin bot</span>, semua garapan &amp; streak ke-track di sana
                       </p>
                     </div>
 
                     <div className="flex flex-wrap items-baseline gap-x-7 gap-y-2 border-y border-border/70 py-3">
                       <div className="flex items-baseline gap-2">
                         <span className="font-impact text-[30px] leading-none text-accent-fg tabular-nums">{oppoCount}</span>
-                        <span className="font-mono text-[11px] italic text-muted">peluang aktif.</span>
+                        <span className="font-mono text-[11px] italic text-muted">peluang aktif</span>
                       </div>
                       <div className="flex items-baseline gap-2">
                         <span className="font-impact text-[30px] leading-none text-text">1 klik</span>
-                        <span className="font-mono text-[11px] italic text-muted">langsung terverifikasi.</span>
+                        <span className="font-mono text-[11px] italic text-muted">langsung terverifikasi</span>
                       </div>
                     </div>
 

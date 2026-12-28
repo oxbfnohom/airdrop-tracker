@@ -26,10 +26,10 @@ export default function LoginPage() {
       <div className="flex flex-col items-center gap-3 text-center">
         <BrandLogo size={52} />
         <h1 className="font-impact text-[38px] leading-[0.98] text-text sm:text-[50px]">
-          masuk <span className="text-accent">telegram.</span>
+          masuk <span className="text-accent">telegram</span>
         </h1>
         <p className="max-w-lg font-mono text-[12.5px] text-muted">
-          <em>klik start sekali di bot resmi.</em> semua garapan langsung ke-track.
+          <em>klik start sekali di bot resmi</em>, semua garapan langsung ke-track
         </p>
         <div className="flex flex-wrap items-center justify-center gap-2">
           {TRUST_CHIPS.map((chip) => (

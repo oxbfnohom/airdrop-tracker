@@ -914,8 +914,8 @@ export default function NewsPanel({
           ) : filtered.length === 0 ? (
             <BezelCard tilt={false} coreClassName="py-12 text-center text-sm text-faint">
               {hasActiveFilters
-                ? "Gak ada berita yang cocok sama filter sekarang."
-                : "Masih kosong. Berita muncul otomatis begitu project punya channel atau RSS."}
+                ? "Gak ada berita yang cocok sama filter sekarang"
+                : "Masih kosong, berita muncul otomatis begitu project punya channel atau RSS"}
             </BezelCard>
           ) : viewMode === "timeline" ? (
             <div className="space-y-5">

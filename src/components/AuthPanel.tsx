@@ -149,7 +149,7 @@ export function AuthPanel({
         setPending(null);
         await finishAuth(data.workspace?.label || "Telegram");
       } else {
-        toast("Belum terdeteksi klik START di Telegram — coba tekan START dulu.", "info");
+        toast("Belum terdeteksi klik START di Telegram, coba tekan START dulu", "info");
       }
     } catch (e) {
       setErr((e as Error)?.message || "Gagal cek verifikasi.");
@@ -197,10 +197,10 @@ export function AuthPanel({
 
         <div className="space-y-1.5">
           <h2 className="font-impact text-[32px] leading-none text-text">
-            terverifikasi<span className="text-done">.</span>
+            terverifikasi
           </h2>
           <p className="font-mono text-[12px] leading-relaxed text-muted">
-            akun <span className="font-semibold text-done-fg">{verifiedLabel}</span> udah terhubung ke bot pusat.{" "}
+            akun <span className="font-semibold text-done-fg">{verifiedLabel}</span> udah terhubung ke bot pusat{" "}
             <em className="text-faint">membuka dashboard…</em>
           </p>
         </div>
@@ -242,10 +242,10 @@ export function AuthPanel({
           <BrandLogo size={42} />
           <div className="min-w-0">
             <h2 className="font-impact text-[26px] leading-none text-text">
-              {isAuthed ? "akun aktif." : "konek telegram."}
+              {isAuthed ? "akun aktif" : "konek telegram"}
             </h2>
             <p className="mt-1 font-mono text-[11px] italic text-muted">
-              {isAuthed ? auth?.workspace?.label : "tanpa wallet. tanpa bikin bot."}
+              {isAuthed ? auth?.workspace?.label : "tanpa wallet · tanpa bikin bot"}
             </p>
           </div>
         </div>
@@ -338,7 +338,7 @@ export function AuthPanel({
         <div className="space-y-3.5">
           <div className="rounded-[13px] border border-border bg-well/75 p-4">
             <p className="font-mono text-[12px] leading-relaxed text-muted">
-              klik tombol di bawah, lalu tekan <strong className="text-text">START</strong> sekali di bot resmi Telegram. akun lo <em className="text-text">langsung terverifikasi</em> dan semua garapan ke-track otomatis di sana.
+              klik tombol di bawah, lalu tekan <strong className="text-text">START</strong> sekali di bot resmi Telegram, akun lo <em className="text-text">langsung terverifikasi</em> dan semua garapan ke-track otomatis di sana
             </p>
           </div>
 

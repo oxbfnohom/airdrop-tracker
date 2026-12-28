@@ -108,7 +108,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ secret: string
     if (!pending) {
       await sendCentralMessage(
         chatId,
-        `⚠️ Kode login tidak ditemukan atau sudah kedaluwarsa. Klik <b>Masuk dengan Telegram</b> lagi di web.`,
+        `⚠️ Kode login tidak ditemukan atau sudah kedaluwarsa, klik <b>Masuk dengan Telegram</b> lagi di web`,
         CENTRAL_REPLY_KEYBOARD,
       );
       return NextResponse.json({ ok: true });
@@ -128,9 +128,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ secret: string
       chatId,
       [
         `✅ <b>Terverifikasi!</b>`,
-        `Akun <b>${ws.label}</b> langsung masuk di browser kamu.`,
+        `Akun <b>${ws.label}</b> langsung masuk di browser kamu`,
         ``,
-        `Semua garapan, checklist, berita &amp; peluang bisa langsung dipantau lewat tombol di bawah atau menu <code>/</code>.`,
+        `Semua garapan, checklist, berita &amp; peluang bisa langsung dipantau lewat tombol di bawah atau menu <code>/</code>`,
       ].join("\n"),
       CENTRAL_REPLY_KEYBOARD,
     );
@@ -152,9 +152,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ secret: string
       chatId,
       [
         `👋 <b>Halo ${created.label}!</b>`,
-        `Selamat datang di <b>AirdropTracker Bot</b>.`,
+        `Selamat datang di <b>AirdropTracker Bot</b>`,
         ``,
-        `Pilih menu cepat lewat tombol di bawah atau ketik <code>/</code> buat lihat semua perintah.`,
+        `Pilih menu cepat lewat tombol di bawah atau ketik <code>/</code> buat lihat semua perintah`,
       ].join("\n"),
       CENTRAL_REPLY_KEYBOARD,
     );
@@ -164,7 +164,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ secret: string
   if (!ws) {
     await sendCentralMessage(
       chatId,
-      `Klik <b>Masuk dengan Telegram</b> di website dulu biar akun kamu terhubung.`,
+      `Klik <b>Masuk dengan Telegram</b> di website dulu biar akun kamu terhubung`,
       CENTRAL_REPLY_KEYBOARD,
     );
     return NextResponse.json({ ok: true });

@@ -70,7 +70,7 @@ function WalletsSection() {
   return (
     <Section
       title="Wallet on-chain"
-      desc="Wallet dicek tiap 30 menit. Ada transaksi hari ini, task on-chain nyentang sendiri."
+      desc="Wallet dicek tiap 30 menit, ada transaksi hari ini task on-chain nyentang sendiri"
     >
       {!etherscanOn && <Badge tone="warn">butuh ETHERSCAN_API_KEY di .env.local</Badge>}
       {wallets.length > 0 && (
@@ -227,7 +227,7 @@ function TgUserSection() {
   return (
     <Section
       title="Monitor 3 grup sumber"
-      desc="Terkunci hanya pada 3 grup resmi."
+      desc="Terkunci hanya pada 3 grup resmi"
     >
       {lockedGroupsCard}
       {state?.loggedIn ? (
@@ -283,7 +283,7 @@ function NotifSection() {
   return (
     <Section
       title="Test notifikasi Telegram"
-      desc="Cek bot lo masih nyala: digest = ringkasan pagi 07:00, checkin = pengingat 20:00, plain = pesan polos."
+      desc="Cek bot lo masih nyala: digest = ringkasan pagi 07:00, checkin = pengingat 20:00, plain = pesan polos"
     >
       <div className="flex flex-wrap gap-2">
         <button onClick={() => test("digest")} disabled={busy !== null} className={btnGhost}>
@@ -344,7 +344,7 @@ function OnchainSection() {
   return (
     <Section
       title="On-chain auto-check"
-      desc="Tiap 30 menit cron ngecek transaksi wallet. Ada aktivitas hari ini, task nyentang sendiri."
+      desc="Tiap 30 menit cron ngecek transaksi wallet, ada aktivitas hari ini task nyentang sendiri"
     >
       {st === null ? (
         <span className="text-xs text-faint">loading…</span>
@@ -452,7 +452,7 @@ function ArchiveSection({ onChanged }: { onChanged: () => void }) {
       {loading ? (
         <p className="text-xs text-faint">loading…</p>
       ) : items.length === 0 ? (
-        <p className="text-xs text-faint">Arsip kosong.</p>
+        <p className="text-xs text-faint">Arsip kosong</p>
       ) : (
         <ul className="space-y-1.5">
           {items.map((p) => (
@@ -475,7 +475,7 @@ function ArchiveSection({ onChanged }: { onChanged: () => void }) {
       <ConfirmDialog
         open={confirmDel !== null}
         title={`Hapus ${confirmDel?.name ?? ""}?`}
-        description="Berita & misinya ikut kehapus permanen. Gak bisa dibalikin."
+        description="Berita & misinya ikut kehapus permanen, gak bisa dibalikin"
         onCancel={() => setConfirmDel(null)}
         onConfirm={async () => {
           if (confirmDel) {

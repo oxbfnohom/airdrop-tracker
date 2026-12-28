@@ -24,8 +24,8 @@ export default function MaintenancePage() {
         </h1>
 
         <p className="mx-auto max-w-md font-mono text-[13px] leading-relaxed text-muted">
-          kita lagi banyak perbaikan &amp; perapihan biar makin akurat dan nyaman dipakai.{" "}
-          <em className="text-text">data &amp; bot lo tetap aman.</em>
+          kita lagi banyak perbaikan &amp; perapihan biar makin akurat dan nyaman dipakai,{" "}
+          <em className="text-text">data &amp; bot lo tetap aman</em>
         </p>
       </div>
 
@@ -47,7 +47,7 @@ export default function MaintenancePage() {
       </div>
 
       <p className="font-mono text-[10.5px] italic text-faint">
-        makasih udah sabar nunggu — bentar lagi balik.
+        makasih udah sabar nunggu, bentar lagi balik
       </p>
     </main>
   );

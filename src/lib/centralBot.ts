@@ -382,13 +382,13 @@ export function buildCentralCommandReply(ws: WorkspaceRow, text: string): Centra
         `🤖 <b>AIRDROPTRACKER BOT</b>`,
         `Akun: <b>${escHtml(ws.label)}</b>`,
         ``,
-        `Pilih tombol di bawah atau ketik <code>/</code>:`,
-        `• /garapan — progres & checklist harian`,
-        `• /berita — update terbaru 3 grup sumber`,
-        `• /peluang — peluang airdrop terbaru`,
-        `• /tge — jadwal TGE garapan aktif kamu`,
-        `• /streak — statistik streak & ringkasan`,
-        `• /logoutall — putus semua sesi browser`,
+        `Pilih tombol di bawah atau ketik <code>/</code>`,
+        `• /garapan : progres & checklist harian`,
+        `• /berita : update terbaru 3 grup sumber`,
+        `• /peluang : peluang airdrop terbaru`,
+        `• /tge : jadwal TGE garapan aktif kamu`,
+        `• /streak : statistik streak & ringkasan`,
+        `• /logoutall : putus semua sesi browser`,
       ].join("\n"),
       replyMarkup: CENTRAL_REPLY_KEYBOARD,
     };
@@ -416,7 +416,7 @@ export function buildCentralCommandReply(ws: WorkspaceRow, text: string): Centra
     const views = getDashboard("active", ws.id);
     if (views.length === 0) {
       return {
-        text: `🔥 <b>GARAPAN KAMU</b>\n\nBelum ada garapan aktif.\nBuka menu <b>📡 Peluang</b> atau tambah lewat web ya!`,
+        text: `🔥 <b>GARAPAN KAMU</b>\n\nBelum ada garapan aktif\nBuka menu <b>📡 Peluang</b> atau tambah lewat web ya`,
         replyMarkup: {
           inline_keyboard: [
             [
@@ -472,7 +472,7 @@ export function buildCentralCommandReply(ws: WorkspaceRow, text: string): Centra
     const items = rows.slice(0, 6);
     if (items.length === 0) {
       return {
-        text: `📰 Belum ada berita baru dari 3 grup sumber.`,
+        text: `📰 Belum ada berita baru dari 3 grup sumber`,
         replyMarkup: inlineBar("berita", "/app"),
       };
     }
@@ -512,7 +512,7 @@ export function buildCentralCommandReply(ws: WorkspaceRow, text: string): Centra
     const filtered = rows.filter((r) => isAllowedTgSource(r.source)).slice(0, 6);
     if (filtered.length === 0) {
       return {
-        text: `📡 Belum ada peluang baru.`,
+        text: `📡 Belum ada peluang baru`,
         replyMarkup: inlineBar("peluang", "/app?tab=oppo"),
       };
     }
@@ -546,7 +546,7 @@ export function buildCentralCommandReply(ws: WorkspaceRow, text: string): Centra
       .all(ws.id) as Array<{ tge_date: string | null; title: string; name: string }>;
     if (rows.length === 0) {
       return {
-        text: `📅 <b>RADAR TGE KAMU</b>\n\nBelum ada jadwal TGE untuk garapan aktif kamu.`,
+        text: `📅 <b>RADAR TGE KAMU</b>\n\nBelum ada jadwal TGE untuk garapan aktif kamu`,
         replyMarkup: inlineBar("tge", "/app?tab=today"),
       };
     }
@@ -554,7 +554,7 @@ export function buildCentralCommandReply(ws: WorkspaceRow, text: string): Centra
       text: [
         `📅 <b>RADAR TGE KAMU</b>`,
         ``,
-        ...rows.map((r) => `• <b>${escHtml(r.name)}</b> — ${escHtml(r.tge_date || "TBA")}`),
+        ...rows.map((r) => `• <b>${escHtml(r.name)}</b> · ${escHtml(r.tge_date || "TBA")}`),
       ].join("\n"),
       replyMarkup: inlineBar("tge", "/app?tab=today"),
     };
@@ -598,7 +598,7 @@ export function buildCentralCommandReply(ws: WorkspaceRow, text: string): Centra
   if (cmd === "/logoutall") {
     const n = revokeAllSessions(ws.id);
     return {
-      text: `🔒 <b>${n} sesi browser aktif</b> udah diputus.\n\nKapan pun mau masuk lagi, klik <b>Masuk dengan Telegram</b> di website.`,
+      text: `🔒 <b>${n} sesi browser aktif</b> udah diputus\n\nKapan pun mau masuk lagi, klik <b>Masuk dengan Telegram</b> di website`,
       replyMarkup: {
         inline_keyboard: [[{ text: "🔐 Login Lagi", url: `${WEB_APP_URL}/login` }]],
       },

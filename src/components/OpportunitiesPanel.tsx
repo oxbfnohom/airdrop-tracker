@@ -519,10 +519,10 @@ export default function OpportunitiesPanel({
           ) : shown.length === 0 ? (
             <BezelCard tilt={false} coreClassName="py-12 text-center text-sm text-faint">
               {hasFilters
-                ? "Gak ada peluang yang cocok di filter ini."
+                ? "Gak ada peluang yang cocok di filter ini"
                 : items.length === 0
-                  ? "Kosong. Belum ada sinyal baru dari sumber otomatis 3 grup."
-                  : "Semua di filter ini udah lo putusin."}
+                  ? "Kosong, belum ada sinyal baru dari sumber otomatis 3 grup"
+                  : "Semua di filter ini udah lo putusin"}
             </BezelCard>
           ) : (
             <div className="space-y-3">
@@ -657,7 +657,7 @@ export default function OpportunitiesPanel({
                           {(o.funding || o.tokenomics || o.x_followers) && (
                             <div className="flex flex-wrap items-center gap-1.5">
                               {o.funding && (
-                                <WarmTooltip content="Klaim funding dari sinyal grup — verifikasi sendiri lewat tombol cek di X">
+                                <WarmTooltip content="Klaim funding dari sinyal grup, verifikasi sendiri lewat tombol cek di X">
                                   <span>
                                     <Badge tone="accent">{o.funding}</Badge>
                                   </span>
@@ -688,7 +688,7 @@ export default function OpportunitiesPanel({
                           {/* Row 5: Origin Telegram Source + Expandable SourceStack */}
                           <div className="flex flex-wrap items-center gap-2 pt-0.5">
                             {o.firstShare && (
-                              <WarmTooltip content={`Share pertama oleh ${o.firstShare.group} — buka di Telegram`}>
+                              <WarmTooltip content={`Share pertama oleh ${o.firstShare.group}, buka di Telegram`}>
                                 <a
                                   href={o.firstShare.link}
                                   target="_blank"

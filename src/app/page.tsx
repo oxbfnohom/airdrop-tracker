@@ -92,11 +92,11 @@ export default function HomePage() {
             style={{ fontSize: "clamp(2.5rem, 6.2vw, 4.75rem)" }}
           >
             Source buat lu{" "}
-            <span className="text-accent">penggarap airdrop.</span>
+            <span className="text-accent">penggarap airdrop</span>
           </h1>
 
           <p className="max-w-2xl font-mono text-[13px] leading-[1.7] text-muted sm:text-[14px]">
-            daripada scroll tiga grup Telegram satu-satu cuma buat nyari update, link claim, atau info testnet yang udah ketumpuk — semua kita kumpulin rapi di satu tempat. tiap berita tetap nyambung ke pesan aslinya di Telegram. kalau lo butuh nyatet checklist &amp; streak harian, cukup klik START sekali di bot resmi Telegram kita.
+            daripada scroll tiga grup Telegram satu-satu cuma buat nyari update, link claim, atau info testnet yang udah ketumpuk, semua kita kumpulin rapi di satu tempat, tiap berita tetap nyambung ke pesan aslinya di Telegram, dan kalau lo butuh nyatet checklist &amp; streak harian cukup klik START sekali di bot resmi Telegram kita
           </p>
 
           <div className="flex flex-wrap items-center gap-2.5 pt-1">
@@ -116,7 +116,7 @@ export default function HomePage() {
               Sumber Telegram
             </p>
             <p className="font-mono text-[11px] italic text-faint">
-              hanya 3 grup ini yang diambil — chat lain gak pernah masuk.
+              hanya 3 grup ini yang diambil, chat lain gak pernah masuk
             </p>
           </div>
 
@@ -176,7 +176,7 @@ export default function HomePage() {
 
       {/* Quiet Footer */}
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-4 font-mono text-[11px] text-faint">
-        <span>airdroptracker · tanpa wallet, cukup telegram.</span>
+        <span>airdroptracker · tanpa wallet, cukup telegram</span>
         <div className="flex items-center gap-4">
           <a
             href="https://x.com/OxbfnoHome"

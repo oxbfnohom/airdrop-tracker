@@ -613,7 +613,7 @@ export default function Header({
                     Seikhlasnya aja 🙏
                   </h2>
                   <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
-                    Kalau AirdropTracker ngebantu garapan lo, bisa kirim dukungan ke wallet EVM ini — tinggal salin address-nya.
+                    Kalau AirdropTracker ngebantu garapan lo, bisa kirim dukungan ke wallet EVM ini, tinggal salin address-nya
                   </p>
                 </div>
                 <button

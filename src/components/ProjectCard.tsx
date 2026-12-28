@@ -36,9 +36,9 @@ const TYPE: Record<string, string> = Object.fromEntries(CATEGORY_META.map((m) =>
 
 /** Simbol rarity ala kartu Pokemon: ★ ada TGE, ◆ ada funding, ● baru mulai. */
 function rarity(project: ProjectView, hasFunding: boolean): { sym: string; label: string; color: string } {
-  if (project.tge_date) return { sym: "★", label: "Rare — TGE kekunci", color: "var(--warn)" };
-  if (hasFunding) return { sym: "◆", label: "Uncommon — udah ada funding", color: "var(--tier-b)" };
-  return { sym: "●", label: "Common — belum ada funding", color: "var(--tier-c)" };
+  if (project.tge_date) return { sym: "★", label: "Rare · TGE kekunci", color: "var(--warn)" };
+  if (hasFunding) return { sym: "◆", label: "Uncommon · udah ada funding", color: "var(--tier-b)" };
+  return { sym: "●", label: "Common · belum ada funding", color: "var(--tier-c)" };
 }
 
 function IconChat() {
@@ -503,8 +503,8 @@ export default function ProjectCard({
                 <WarmTooltip
                   content={
                     ecoCount > 0
-                      ? `${ecoCount} ekosistem aktif di dalam garapan ini — buka Detail`
-                      : "Belum ada ekosistem — buka Detail buat nambahin"
+                      ? `${ecoCount} ekosistem aktif di dalam garapan ini, buka Detail`
+                      : "Belum ada ekosistem, buka Detail buat nambahin"
                   }
                 >
                   <a
@@ -523,14 +523,14 @@ export default function ProjectCard({
                   project.category === "mainnet";
                 if (grind && real) {
                   return (
-                    <span className="font-mono text-[9.5px] font-semibold uppercase tracking-wider text-accent" title="Grinding Discord jalan buat poin ekstra — misi utama udah masuk">
+                    <span className="font-mono text-[9.5px] font-semibold uppercase tracking-wider text-accent" title="Grinding Discord jalan buat poin ekstra, misi utama udah masuk">
                       + discord
                     </span>
                   );
                 }
                 if (grind && !real) {
                   return (
-                    <span className="font-mono text-[9.5px] font-semibold uppercase tracking-wider text-warn-fg" title="Belum ada misi beneran — grinding Discord dulu min 3 jam/hari">
+                    <span className="font-mono text-[9.5px] font-semibold uppercase tracking-wider text-warn-fg" title="Belum ada misi beneran, grinding Discord dulu min 3 jam/hari">
                       grind discord
                     </span>
                   );
@@ -623,7 +623,7 @@ export default function ProjectCard({
                   className="inline-flex items-center gap-1 rounded-md border border-border bg-surface-2 px-2 py-0.5 font-mono text-[10px] text-muted transition-colors hover:border-accent/50 hover:text-accent-fg"
                   title={
                     s.replies
-                      ? `Dibahas di ${s.group} · ${s.msgs ?? 1} post · ${s.replies} komentar — klik buka Telegram`
+                      ? `Dibahas di ${s.group} · ${s.msgs ?? 1} post · ${s.replies} komentar, klik buka Telegram`
                       : `Buka pembahasan di ${s.group}`
                   }
                 >
@@ -744,7 +744,7 @@ export default function ProjectCard({
             onClick={addGrind}
             disabled={project.tasks.some((t) => /grinding discord/i.test(t.title))}
             className="rounded-[9px] border border-warn/30 bg-warn/10 px-2.5 py-1.5 text-warn-fg transition-colors hover:bg-warn/20 disabled:cursor-not-allowed disabled:opacity-40"
-            title="Nambahin quest harian grinding Discord min 3 jam — buat garapan yang emang butuh"
+            title="Nambahin quest harian grinding Discord min 3 jam buat garapan yang emang butuh"
           >
             + grind discord
           </button>

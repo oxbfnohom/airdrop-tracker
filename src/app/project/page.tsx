@@ -397,7 +397,7 @@ export default function ProjectDetailPage() {
           <h2 className="font-mono text-[11px] font-semibold uppercase tracking-widest text-faint">
             Ekosistem {kids.length > 0 && <span className="text-muted">({kids.length})</span>}
           </h2>
-          <p className="text-[11px] leading-relaxed text-faint">Garapan kecil di dalam {project.name} — masing-masing punya task sendiri; teken Detail di kartunya buat buka.</p>
+          <p className="text-[11px] leading-relaxed text-faint">Garapan kecil di dalam {project.name}, masing-masing punya task sendiri, teken Detail di kartunya buat buka</p>
           <div className="grid items-start gap-3 xl:grid-cols-2">
             {kids.map((k) => (
               <ProjectCard key={k.id} project={k} onChanged={load} />
