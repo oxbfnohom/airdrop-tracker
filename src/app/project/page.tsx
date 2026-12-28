@@ -216,7 +216,7 @@ export default function ProjectDetailPage() {
     return (
       <main className="mx-auto max-w-3xl px-4 py-16 text-center">
         <p className="text-muted">Project gak ketemu.</p>
-        <button onClick={() => router.push("/")} className="mt-4 rounded-md border border-border px-4 py-2 text-sm text-muted hover:bg-surface-2 hover:text-text">
+        <button onClick={() => router.push("/app")} className="mt-4 rounded-md border border-border px-4 py-2 text-sm text-muted hover:bg-surface-2 hover:text-text">
           ← balik ke dashboard
         </button>
       </main>
@@ -239,7 +239,7 @@ export default function ProjectDetailPage() {
     <main className="mx-auto max-w-3xl space-y-5 px-4 py-6 pb-16">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button
-          onClick={() => router.push("/")}
+          onClick={() => router.push("/app?tab=today")}
           className="btn-secondary min-h-8 rounded-full px-3 py-1 font-mono text-[11px] text-muted hover:text-text"
         >
           ← semua garapan
@@ -663,7 +663,7 @@ export default function ProjectDetailPage() {
           setConfirmDel(false);
           await fetch(`/api/projects/${project.id}`, { method: "DELETE" });
           toast("Kehapus.", "danger");
-          router.push("/");
+          router.push("/app?tab=today");
         }}
       />
     </main>

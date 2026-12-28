@@ -2,7 +2,7 @@
   "name": "Airdrop Tracker",
   "short_name": "Tracker",
   "description": "Tracking garapan airdrop harian + berita + TGE",
-  "start_url": "/",
+  "start_url": "/app",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",

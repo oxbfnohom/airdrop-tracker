@@ -49,13 +49,13 @@ export default function LoginPage() {
         standalone
         onAuthenticated={async () => {
           await loadAuth();
-          router.push("/");
+          router.push("/app");
         }}
       />
 
       <button
         type="button"
-        onClick={() => router.push("/")}
+        onClick={() => router.push("/app?tab=oppo")}
         className="cursor-pointer font-mono text-xs text-muted underline-offset-4 transition-colors hover:text-text hover:underline"
       >
         ← Intip Peluang tanpa login

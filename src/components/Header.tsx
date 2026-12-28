@@ -242,7 +242,7 @@ export default function Header({
         aria-label="Navigasi utama"
       >
         <Link
-          href="/welcome"
+          href="/"
           title="Buka halaman utama AirdropTracker"
           className="group flex shrink-0 items-center gap-2.5 rounded-[10px] px-0.5 transition-opacity hover:opacity-90"
         >
@@ -482,7 +482,7 @@ export default function Header({
       <header className="mobile-chrome sticky top-0 z-40 border-b border-border md:hidden">
         <div className="flex items-center justify-between gap-2 px-4 py-3">
           <Link
-            href="/welcome"
+            href="/"
             title="Buka halaman utama AirdropTracker"
             className="group flex min-w-0 items-center gap-2.5 transition-opacity hover:opacity-90"
           >

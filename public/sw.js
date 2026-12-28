@@ -3,8 +3,8 @@
  * - halaman (navigate): network-first, fallback ke cache terakhir
  * - /api/**: SELALU network — data harus fresh, gak pernah di-cache
  */
-const CACHE = "tracker-shell-v3";
-const SHELL = ["/", "/manifest.webmanifest", "/icon-192.png?v=2", "/icon-512.png?v=2", "/icon-maskable-512.png?v=2"];
+const CACHE = "tracker-shell-v4";
+const SHELL = ["/", "/app", "/manifest.webmanifest", "/icon-192.png?v=2", "/icon-512.png?v=2", "/icon-maskable-512.png?v=2"];
 const IS_LOCAL = self.location.hostname === "localhost" || self.location.hostname === "127.0.0.1";
 
 self.addEventListener("install", (e) => {
@@ -53,10 +53,10 @@ self.addEventListener("fetch", (e) => {
       fetch(e.request)
         .then((res) => {
           const copy = res.clone();
-          void caches.open(CACHE).then((c) => c.put("/", copy));
+          void caches.open(CACHE).then((c) => c.put(url.pathname, copy));
           return res;
         })
-        .catch(() => caches.match("/")),
+        .catch(() => caches.match(url.pathname).then((hit) => hit ?? caches.match("/app"))),
     );
   }
 });
