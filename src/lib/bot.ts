@@ -166,6 +166,17 @@ function escCmd(s: string): string {
  */
 export function startBotPolling(): void {
   if (!telegramConfigured() || globalThis.__bot_started) return;
+
+  const centralSharesToken =
+    !process.env.CENTRAL_BOT_TOKEN?.trim() &&
+    Boolean(process.env.TELEGRAM_BOT_TOKEN?.trim()) &&
+    process.env.NODE_ENV === "production";
+  if (process.env.DISABLE_BOT_POLLING === "1" || centralSharesToken) {
+    globalThis.__bot_started = true;
+    console.log("[bot] polling disabled — central webhook handles updates");
+    return;
+  }
+
   globalThis.__bot_started = true;
 
   const allowedChat = process.env.TELEGRAM_CHAT_ID || "";

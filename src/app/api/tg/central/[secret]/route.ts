@@ -8,7 +8,7 @@ import {
   getCentralWebhookSecret,
   sendCentralMessage,
 } from "@/lib/centralBot";
-import type { WorkspaceRow } from "@/lib/workspaceAuth";
+import { ADMIN_WORKSPACE_ID, type WorkspaceRow } from "@/lib/workspaceAuth";
 
 function secretsMatch(a: string, b: string): boolean {
   const ba = Buffer.from(a, "utf8");
@@ -83,9 +83,16 @@ export async function POST(req: Request, ctx: { params: Promise<{ secret: string
   }
 
   // Plain /start atau command lain → cari workspace milik chat_id ini
-  const ws = db
+  let ws = db
     .prepare("SELECT * FROM workspaces WHERE bot_chat_id = ? AND bot_token_enc = ? LIMIT 1")
     .get(String(chatId), CENTRAL_TOKEN_MARKER) as WorkspaceRow | undefined;
+
+  const adminChatId = process.env.TELEGRAM_CHAT_ID?.trim();
+  if (!ws && adminChatId && String(chatId) === adminChatId) {
+    ws = db
+      .prepare("SELECT * FROM workspaces WHERE id = ? LIMIT 1")
+      .get(ADMIN_WORKSPACE_ID) as WorkspaceRow | undefined;
+  }
 
   if (/^\/start\b/i.test(text)) {
     const created =
