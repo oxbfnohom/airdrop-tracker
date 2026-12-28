@@ -536,14 +536,14 @@ export function buildCentralCommandReply(ws: WorkspaceRow, text: string): Centra
   if (cmd === "/tge") {
     const rows = db
       .prepare(
-        `SELECT t.tge_date, t.title, p.name
+        `SELECT t.tge_date, t.name AS event_name, p.name
          FROM tge_events t
          JOIN projects p ON p.id = t.project_id
          WHERE p.workspace_id = ? AND p.status = 'active' AND t.status = 'new'
          ORDER BY CASE WHEN t.tge_date IS NULL THEN 1 ELSE 0 END, t.tge_date ASC
          LIMIT 8`,
       )
-      .all(ws.id) as Array<{ tge_date: string | null; title: string; name: string }>;
+      .all(ws.id) as Array<{ tge_date: string | null; event_name: string; name: string }>;
     if (rows.length === 0) {
       return {
         text: `📅 <b>RADAR TGE KAMU</b>\n\nBelum ada jadwal TGE untuk garapan aktif kamu`,
