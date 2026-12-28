@@ -37,15 +37,41 @@ interface OppRow {
 
 const TIER_RANK: Record<string, number> = { S: 0, A: 1, B: 2, C: 3 };
 
+interface MergedOppCard {
+  ids: number[];
+  name: string;
+  title: string;
+  body: string;
+  url: string;
+  tier: string;
+  tierReason: string;
+  tgReplies: number;
+  effort: string;
+  reasons: string;
+  questType: string;
+  funding: string;
+  tokenomics: string;
+  x_followers: string;
+  sources: Array<{ group: string; link: string; date: string }>;
+  firstShare: { group: string; link: string; date: string } | null;
+  mentions: number;
+  created_at: string;
+  adopted_name: string | null;
+  /** internal metadata for fast per-workspace filtering */
+  _hasNew?: boolean;
+  _hasActive?: boolean;
+  _projectId?: number | null;
+}
+
 interface CachedOppResponse {
   sig: string;
   ts: number;
-  data: { opportunities: unknown[]; perDay: Record<string, number> };
+  data: { opportunities: MergedOppCard[]; perDay: Record<string, number> };
 }
-const OPP_CACHE_TTL_MS = 60_000;
+const OPP_CACHE_TTL_MS = 5 * 60_000;
 const oppResponseCache = new Map<string, CachedOppResponse>();
 
-function getOppDbSignature(wsId: number | null): string {
+function getOppGlobalSignature(): string {
   const oStat = db
     .prepare(
       `SELECT COUNT(*) AS c, COALESCE(MAX(id),0) AS m,
@@ -55,82 +81,51 @@ function getOppDbSignature(wsId: number | null): string {
     )
     .get() as { c: number; m: number; n: number; d: number };
   const tStat = db.prepare("SELECT COALESCE(MAX(id),0) AS m FROM tg_messages").get() as { m: number };
-  const wStat = wsId
-    ? (db
-        .prepare("SELECT COUNT(*) AS c, COALESCE(MAX(opp_id),0) AS m FROM workspace_opps WHERE workspace_id = ?")
-        .get(wsId) as { c: number; m: number })
-    : { c: 0, m: 0 };
-  return `${oStat.c}:${oStat.m}:${oStat.n}:${oStat.d}:${tStat.m}:${wStat.c}:${wStat.m}`;
+  return `${oStat.c}:${oStat.m}:${oStat.n}:${oStat.d}:${tStat.m}`;
 }
 
-/**
- * Peluang di-GABUNG per project: satu kartu = satu garapan, semua grup yang bahas
- * jadi daftar link telegram. Grouping UTAMA pakai kunci URL/kampanye kanonis agar
- * 2 project berbeda yang sama-sama diawali "New"/"Update"/"Claim" TIDAK pernah ketuker!
- */
-export async function GET(req: Request) {
-  const all = new URL(req.url).searchParams.get("all") === "1";
-  const wsId = await getCurrentWorkspaceId();
-  const cacheKey = `${all ? "all" : "std"}:${!wsId ? "guest" : wsId === ADMIN_WORKSPACE_ID ? "admin" : `ws${wsId}`}`;
-  const sig = getOppDbSignature(wsId);
-  const hit = oppResponseCache.get(cacheKey);
+function stripInternal(cards: MergedOppCard[], adoptedByProj?: Map<number, string>): unknown[] {
+  return cards.map((c) => {
+    const adopted_name =
+      adoptedByProj && c._projectId ? (adoptedByProj.get(c._projectId) ?? null) : null;
+    return {
+      ids: c.ids,
+      name: c.name,
+      title: c.title,
+      body: c.body,
+      url: c.url,
+      tier: c.tier,
+      tierReason: c.tierReason,
+      tgReplies: c.tgReplies,
+      effort: c.effort,
+      reasons: c.reasons,
+      questType: c.questType,
+      funding: c.funding,
+      tokenomics: c.tokenomics,
+      x_followers: c.x_followers,
+      sources: c.sources,
+      firstShare: c.firstShare,
+      mentions: c.mentions,
+      created_at: c.created_at,
+      adopted_name,
+    };
+  });
+}
+
+function buildAllMergedSnapshot(sig: string): { opportunities: MergedOppCard[]; perDay: Record<string, number> } {
+  const hit = oppResponseCache.get("master");
   if (hit && hit.sig === sig && Date.now() - hit.ts < OPP_CACHE_TTL_MS) {
-    return NextResponse.json(hit.data);
+    return hit.data;
   }
-  // Guest & user biasa melihat SEMUA peluang publik yang masih aktif;
-  // peluang yang sudah di-Garap/Skip oleh user lain tetap tampil untuk user baru!
-  const rawRows = (
-    all
-      ? wsId
-        ? db
-            .prepare(
-              `SELECT o.*, pr.name AS adopted_name FROM opportunities o
-               LEFT JOIN projects pr ON pr.id = o.project_id AND pr.workspace_id = ?
-               WHERE o.created_at >= datetime('now', '-120 days')
-               ORDER BY o.created_at DESC, CASE o.tier WHEN 'S' THEN 0 WHEN 'A' THEN 1 WHEN 'B' THEN 2 ELSE 3 END
-               LIMIT 1500`,
-            )
-            .all(wsId)
-        : db
-            .prepare(
-              `SELECT o.*, NULL AS adopted_name FROM opportunities o
-               WHERE o.created_at >= datetime('now', '-120 days')
-               ORDER BY o.created_at DESC, CASE o.tier WHEN 'S' THEN 0 WHEN 'A' THEN 1 WHEN 'B' THEN 2 ELSE 3 END
-               LIMIT 1500`,
-            )
-            .all()
-      : !wsId
-        ? db
-            .prepare(
-              `SELECT o.*, NULL AS adopted_name FROM opportunities o
-               WHERE o.created_at >= datetime('now', '-120 days')
-                 AND (o.status = 'new' OR o.status = 'adopted')
-               ORDER BY o.created_at DESC, CASE o.tier WHEN 'S' THEN 0 WHEN 'A' THEN 1 WHEN 'B' THEN 2 ELSE 3 END
-               LIMIT 1500`,
-            )
-            .all()
-        : wsId === ADMIN_WORKSPACE_ID
-          ? db
-              .prepare(
-                `SELECT o.*, pr.name AS adopted_name FROM opportunities o
-                 LEFT JOIN projects pr ON pr.id = o.project_id AND pr.workspace_id = ?
-                 WHERE o.created_at >= datetime('now', '-120 days')
-                   AND o.status = 'new'
-                   AND NOT EXISTS (SELECT 1 FROM workspace_opps wo WHERE wo.workspace_id = ? AND wo.opp_id = o.id)
-                 ORDER BY o.created_at DESC, CASE o.tier WHEN 'S' THEN 0 WHEN 'A' THEN 1 WHEN 'B' THEN 2 ELSE 3 END
-                 LIMIT 1500`,
-              )
-              .all(wsId, wsId)
-        : db
-            .prepare(
-              `SELECT o.*, NULL AS adopted_name FROM opportunities o
-               WHERE o.created_at >= datetime('now', '-120 days')
-                 AND NOT EXISTS (SELECT 1 FROM workspace_opps wo WHERE wo.workspace_id = ? AND wo.opp_id = o.id)
-               ORDER BY o.created_at DESC, CASE o.tier WHEN 'S' THEN 0 WHEN 'A' THEN 1 WHEN 'B' THEN 2 ELSE 3 END
-               LIMIT 1500`,
-            )
-            .all(wsId)
-  ) as OppRow[];
+
+  const rawRows = db
+    .prepare(
+      `SELECT o.*, NULL AS adopted_name FROM opportunities o
+       WHERE o.created_at >= datetime('now', '-120 days')
+       ORDER BY o.created_at DESC, CASE o.tier WHEN 'S' THEN 0 WHEN 'A' THEN 1 WHEN 'B' THEN 2 ELSE 3 END
+       LIMIT 1500`,
+    )
+    .all() as Array<OppRow & { status?: string; project_id?: number | null }>;
 
   // Kunci ketat: HANYA peluang dari 3 grup TG terkunci, BUKAN daily recap / multi-project digest / closed / mobile-only / nama grup mentah
   const mobileOnlyRe =
@@ -370,6 +365,8 @@ export async function GET(req: Request) {
         ? scored.reason
         : bestReasons;
 
+    const listTyped = list as Array<OppRow & { status?: string; project_id?: number | null }>;
+    const bestTyped = best as OppRow & { status?: string; project_id?: number | null };
     return {
       ids: list.map((o) => o.id),
       name: displayName,
@@ -390,7 +387,10 @@ export async function GET(req: Request) {
       firstShare: sources[0] ?? null,
       mentions: Math.max(list.length, tgStats.totalMsgs),
       created_at: best.created_at,
-      adopted_name: best.adopted_name,
+      adopted_name: null,
+      _hasNew: listTyped.some((o) => o.status === "new"),
+      _hasActive: listTyped.some((o) => o.status === "new" || o.status === "adopted"),
+      _projectId: bestTyped.project_id ?? null,
     };
   });
 
@@ -402,10 +402,55 @@ export async function GET(req: Request) {
   );
 
   const payload = { opportunities: merged, perDay };
-  oppResponseCache.set(cacheKey, { sig, ts: Date.now(), data: payload });
-  if (oppResponseCache.size > 40) {
-    const oldest = oppResponseCache.keys().next().value;
-    if (oldest) oppResponseCache.delete(oldest);
+  oppResponseCache.set("master", { sig, ts: Date.now(), data: payload });
+  return payload;
+}
+
+/**
+ * Peluang di-GABUNG per project dari 1 cache master bersama (semua user & guest berbagi hasil komputasi!).
+ * Isolasi per-workspace tetap ketat: filter workspace_opps & adopted_name dihitung <1ms per request.
+ */
+export async function GET(req: Request) {
+  const all = new URL(req.url).searchParams.get("all") === "1";
+  const wsId = await getCurrentWorkspaceId();
+  const sig = getOppGlobalSignature();
+  const master = buildAllMergedSnapshot(sig);
+
+  let dismissedSet: Set<number> | null = null;
+  let adoptedByProj: Map<number, string> | undefined;
+
+  if (wsId) {
+    if (!all) {
+      const wsOpps = db
+        .prepare("SELECT opp_id FROM workspace_opps WHERE workspace_id = ?")
+        .all(wsId) as Array<{ opp_id: number }>;
+      if (wsOpps.length > 0) {
+        dismissedSet = new Set(wsOpps.map((r) => r.opp_id));
+      }
+    }
+    if (all || wsId === ADMIN_WORKSPACE_ID) {
+      const wsProjs = db
+        .prepare("SELECT id, name FROM projects WHERE workspace_id = ?")
+        .all(wsId) as Array<{ id: number; name: string }>;
+      if (wsProjs.length > 0) {
+        adoptedByProj = new Map(wsProjs.map((p) => [p.id, p.name]));
+      }
+    }
   }
-  return NextResponse.json(payload);
+
+  let filtered = master.opportunities;
+  if (!all) {
+    if (!wsId) {
+      filtered = filtered.filter((c) => c._hasActive);
+    } else if (wsId === ADMIN_WORKSPACE_ID) {
+      filtered = filtered.filter((c) => c._hasNew && (!dismissedSet || c.ids.some((id) => !dismissedSet.has(id))));
+    } else if (dismissedSet) {
+      filtered = filtered.filter((c) => c.ids.some((id) => !dismissedSet.has(id)));
+    }
+  }
+
+  return NextResponse.json({
+    opportunities: stripInternal(filtered, adoptedByProj),
+    perDay: master.perDay,
+  });
 }

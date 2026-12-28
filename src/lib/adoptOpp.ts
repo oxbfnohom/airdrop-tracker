@@ -427,6 +427,10 @@ export function cleanOpportunityName(
  * ketika post hanya menaruh tautan konteks `t.me/<allowed_group>/<msg_id>`.
  * Tidak PERNAH mengembalikan permalink posting grup `t.me/<grup>/<id>` sebagai URL garapan!
  */
+const ctxLinkCache = new Map<string, string>();
+let ctxLinkCacheTs = 0;
+const CTX_LINK_CACHE_TTL_MS = 5 * 60_000;
+
 export function resolveBestOpportunityUrl(input: {
   urls?: Array<string | null | undefined>;
   bodies?: Array<string | null | undefined>;
@@ -524,12 +528,21 @@ export function resolveBestOpportunityUrl(input: {
 
   // 1-hop fallback: jika belum ada URL bagus dan body menunjuk ke posting grup konteks (mis. 0ops -> airdropfind/128140)
   if (bestScore < 40 && input.followArchiveContext && contextLinks.length > 0) {
+    if (Date.now() - ctxLinkCacheTs > CTX_LINK_CACHE_TTL_MS || ctxLinkCache.size > 2000) {
+      ctxLinkCache.clear();
+      ctxLinkCacheTs = Date.now();
+    }
     const stmt = db.prepare("SELECT text FROM tg_messages WHERE link = ? LIMIT 1");
     for (const ctxLink of contextLinks.slice(0, 2)) {
       const normalizedCtx = ctxLink.split("?")[0];
-      const msg = stmt.get(normalizedCtx) as { text: string } | undefined;
-      if (!msg?.text || isRecapOrDigestText(msg.text)) continue;
-      for (const extracted of extractUrlsFromText(msg.text)) {
+      let msgText = ctxLinkCache.get(normalizedCtx);
+      if (msgText === undefined) {
+        const msg = stmt.get(normalizedCtx) as { text: string } | undefined;
+        msgText = msg?.text ?? "";
+        ctxLinkCache.set(normalizedCtx, msgText);
+      }
+      if (!msgText || isRecapOrDigestText(msgText)) continue;
+      for (const extracted of extractUrlsFromText(msgText)) {
         const lk = extracted.toLowerCase();
         if (seen.has(lk)) continue;
         seen.add(lk);

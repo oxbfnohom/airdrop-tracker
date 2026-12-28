@@ -61,28 +61,38 @@ export async function sendWorkspaceMessage(
 ): Promise<number | null> {
   const creds = getWorkspaceBotCreds(workspaceId);
   if (!creds) return null;
-  try {
-    const res = await fetch(`https://api.telegram.org/bot${creds.token}/sendMessage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id: creds.chatId,
-        text,
-        parse_mode: "HTML",
-        disable_web_page_preview: true,
-      }),
-      signal: AbortSignal.timeout(12_000),
-    });
-    const data = (await res.json().catch(() => null)) as { ok?: boolean; result?: { message_id?: number } } | null;
-    if (!res.ok || !data?.ok) {
-      console.error(`[ws-bot:${workspaceId}] sendMessage gagal:`, data);
+  const endpoint = `https://api.telegram.org/bot${creds.token}/sendMessage`;
+  const payload = JSON.stringify({
+    chat_id: creds.chatId,
+    text,
+    parse_mode: "HTML",
+    disable_web_page_preview: true,
+  });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+        signal: AbortSignal.timeout(10_000),
+      });
+      const data = (await res.json().catch(() => null)) as { ok?: boolean; result?: { message_id?: number } } | null;
+      if (!res.ok || !data?.ok) {
+        console.warn(`[ws-bot:${workspaceId}] sendMessage gagal:`, data?.ok === false ? res.status : "bad response");
+        return null;
+      }
+      return data.result?.message_id ?? null;
+    } catch (e) {
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 700));
+        continue;
+      }
+      const err = e as { cause?: { code?: string }; message?: string };
+      console.warn(`[ws-bot:${workspaceId}] sendMessage timeout/err: ${err?.cause?.code || err?.message || "unknown"}`);
       return null;
     }
-    return data.result?.message_id ?? null;
-  } catch (e) {
-    console.error(`[ws-bot:${workspaceId}] sendMessage error:`, e);
-    return null;
   }
+  return null;
 }
 
 async function editWorkspaceMessage(workspaceId: number, messageId: number, text: string): Promise<boolean> {

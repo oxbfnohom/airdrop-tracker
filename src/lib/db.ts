@@ -7,6 +7,10 @@ if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const db = new Database(path.join(DATA_DIR, "airdrop.db"));
 db.pragma("journal_mode = WAL");
+db.pragma("busy_timeout = 5000");
+db.pragma("synchronous = NORMAL");
+db.pragma("temp_store = MEMORY");
+db.pragma("cache_size = -16000");
 db.pragma("foreign_keys = ON");
 
 db.exec(`
@@ -224,6 +228,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_sessions_workspace ON sessions(workspace_id);
   CREATE INDEX IF NOT EXISTS idx_auth_nonces_code ON auth_nonces(code, purpose);
   CREATE INDEX IF NOT EXISTS idx_workspace_opps_ws ON workspace_opps(workspace_id, status);
+  CREATE INDEX IF NOT EXISTS idx_opportunities_created_status ON opportunities(created_at, status);
+  CREATE INDEX IF NOT EXISTS idx_opportunities_project ON opportunities(project_id);
 `);
 
 export default db;

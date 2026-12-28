@@ -92,18 +92,53 @@ interface CachedOppRow {
   hints: StrictHints;
 }
 
-const CACHE_TTL_MS = 20_000;
-let tgCache: { ts: number; rows: CachedTgRow[] } | null = null;
-let oppCache: { ts: number; rows: CachedOppRow[] } | null = null;
+const CACHE_TTL_MS = 5 * 60_000;
+interface TgArchiveSnapshot {
+  ts: number;
+  sig: string;
+  rows: CachedTgRow[];
+  tokenIndex: Map<string, number[]>;
+}
+let tgCache: TgArchiveSnapshot | null = null;
+let oppCache: { ts: number; sig: string; rows: CachedOppRow[] } | null = null;
+
+const INDEX_STOP_TOKENS = new Set([
+  "www", "http", "https", "com", "xyz", "org", "net", "app", "web", "airdrop", "new",
+  "the", "and", "for", "you", "your", "with", "that", "this", "from", "are", "was", "have",
+  "all", "here", "now", "more", "get", "win", "end", "day", "days", "live", "open",
+  "link", "join", "free", "claim", "task", "tasks", "quest", "quests", "info", "update",
+  "updates", "bot", "tge", "status", "done", "complete", "completed", "source", "check",
+  "verify", "submit", "register", "mainnet", "testnet", "waitlist", "whitelist",
+  "reward", "rewards", "token", "tokens", "point", "points", "wallet", "network",
+  "protocol", "finance", "exchange", "chain", "crypto", "galxe", "guild", "twitter",
+  "discord", "telegram", "daily", "beta", "alpha", "early", "access", "portal",
+]);
+
+function extractIndexTokens(lowerText: string): string[] {
+  const seen = new Set<string>();
+  const parts = lowerText.split(/[^a-z0-9]+/);
+  for (const p of parts) {
+    if (p.length >= 3 && p.length <= 40) seen.add(p);
+  }
+  return [...seen];
+}
 
 export function invalidateTierIntelCache(): void {
   tgCache = null;
   oppCache = null;
 }
 
-function getTgArchiveSnapshot(): CachedTgRow[] {
+function getTgArchiveSnapshot(): TgArchiveSnapshot {
+  const stat = db
+    .prepare(
+      `SELECT COUNT(*) AS c, COALESCE(MAX(id), 0) AS m
+       FROM tg_messages
+       WHERE lower(chat) IN (${ALLOWED_TG_SQL_IN})`,
+    )
+    .get() as { c: number; m: number };
+  const sig = `${stat.c}:${stat.m}`;
   const now = Date.now();
-  if (tgCache && now - tgCache.ts < CACHE_TTL_MS) return tgCache.rows;
+  if (tgCache && tgCache.sig === sig && now - tgCache.ts < CACHE_TTL_MS) return tgCache;
 
   const raw = db
     .prepare(
@@ -126,9 +161,12 @@ function getTgArchiveSnapshot(): CachedTgRow[] {
   }>;
 
   const rows: CachedTgRow[] = [];
+  const tokenIndex = new Map<string, number[]>();
   for (const r of raw) {
     const fullRaw = `${r.text ?? ""} ${r.ocr_text ?? ""}`.trim();
     if (!fullRaw || RECAP_REGEX.test(fullRaw.slice(0, 260)) || isMultiProjectDigest(fullRaw)) continue;
+    const fullLower = fullRaw.toLowerCase();
+    const idx = rows.length;
     rows.push({
       chat: r.chat,
       link: r.link,
@@ -136,17 +174,29 @@ function getTgArchiveSnapshot(): CachedTgRow[] {
       reactions: Number(r.reactions) || 0,
       replies: Number(r.replies) || 0,
       fullRaw,
-      fullLower: fullRaw.toLowerCase(),
+      fullLower,
     });
+    for (const tok of extractIndexTokens(fullLower)) {
+      let bucket = tokenIndex.get(tok);
+      if (!bucket) {
+        bucket = [];
+        tokenIndex.set(tok, bucket);
+      }
+      bucket.push(idx);
+    }
   }
 
-  tgCache = { ts: now, rows };
-  return rows;
+  tgCache = { ts: now, sig, rows, tokenIndex };
+  return tgCache;
 }
 
 function getAllowedOppSnapshot(): CachedOppRow[] {
+  const stat = db
+    .prepare("SELECT COUNT(*) AS c, COALESCE(MAX(id), 0) AS m FROM opportunities")
+    .get() as { c: number; m: number };
+  const sig = `${stat.c}:${stat.m}`;
   const now = Date.now();
-  if (oppCache && now - oppCache.ts < CACHE_TTL_MS) return oppCache.rows;
+  if (oppCache && oppCache.sig === sig && now - oppCache.ts < CACHE_TTL_MS) return oppCache.rows;
 
   const raw = db
     .prepare(
@@ -177,7 +227,7 @@ function getAllowedOppSnapshot(): CachedOppRow[] {
     });
   }
 
-  oppCache = { ts: now, rows };
+  oppCache = { ts: now, sig, rows };
   return rows;
 }
 
@@ -330,15 +380,76 @@ export function scanTg3GroupIntel(identity: {
   });
 
   const snapshot = getTgArchiveSnapshot();
+  const { rows: snapRows, tokenIndex } = snapshot;
+
+  // Kumpulkan token pencarian untuk inverted index → ~5-80 kandidat alih-alih 11.300 baris!
+  const lookupTokens = new Set<string>();
+  const addHintTokens = (raw: string | null | undefined, minLen = 3) => {
+    if (!raw) return;
+    for (const part of raw.toLowerCase().split(/[^a-z0-9]+/)) {
+      if (part.length >= minLen && part.length <= 40 && !INDEX_STOP_TOKENS.has(part)) {
+        lookupTokens.add(part);
+      }
+    }
+  };
+  addHintTokens(hints.domain);
+  addHintTokens(hints.domainStem, 4);
+  addHintTokens(hints.handle);
+  addHintTokens(hints.pathBrand);
+  addHintTokens(hints.brandPhrase);
+  for (const k of hints.urlKeys) {
+    // Ambil segmen terpanjang dari urlKey (mis. id quest galxe / slug) agar selektif
+    const segs = k.toLowerCase().split(/[^a-z0-9]+/).filter((s) => s.length >= 4 && !INDEX_STOP_TOKENS.has(s));
+    if (segs.length > 0) {
+      segs.sort((a, b) => b.length - a.length);
+      lookupTokens.add(segs[0]);
+    }
+  }
+  for (const tok of hints.strongTokens) {
+    addHintTokens(tok, 3);
+  }
+  if (lookupTokens.size === 0 && hints.name.length >= 3) {
+    addHintTokens(hints.name, 3);
+  }
+
+  // Ambil himpunan index baris kandidat yang terurut ascending agar firstDate tetap konsisten.
+  // Hindari token super-umum (>800 baris) jika sudah ada token lebih spesifik (<=800 baris).
+  let candidateIndices: number[] | null = null;
+  if (lookupTokens.size > 0) {
+    const buckets: number[][] = [];
+    for (const tok of lookupTokens) {
+      const bucket = tokenIndex.get(tok);
+      if (bucket && bucket.length > 0) buckets.push(bucket);
+    }
+    if (buckets.length === 0) {
+      return {
+        groups: [],
+        groupsCount: 0,
+        totalMsgs: 0,
+        totalReplies: 0,
+        totalReactions: 0,
+        detectedFunding: "",
+        detectedX: "",
+      };
+    }
+    const selective = buckets.filter((b) => b.length <= 800);
+    const chosen = selective.length > 0 ? selective : [buckets.sort((a, b) => a.length - b.length)[0]];
+    const idxSet = new Set<number>();
+    for (const bucket of chosen) {
+      for (const idx of bucket) idxSet.add(idx);
+    }
+    candidateIndices = [...idxSet].sort((a, b) => a - b);
+  }
+
   const byChat = new Map<string, TgGroupHit>();
   const matchedTexts: string[] = [];
   let totalMsgs = 0;
   let totalReplies = 0;
   let totalReactions = 0;
 
-  for (const r of snapshot) {
-    if (!quickCandidateTest(r.fullLower, hints)) continue;
-    if (!strictMatchesProject(r.fullRaw, hints)) continue;
+  const inspectRow = (r: CachedTgRow) => {
+    if (!quickCandidateTest(r.fullLower, hints)) return;
+    if (!strictMatchesProject(r.fullRaw, hints)) return;
 
     totalMsgs++;
     totalReplies += r.replies;
@@ -361,6 +472,12 @@ export function scanTg3GroupIntel(identity: {
       existing.replies += r.replies;
       existing.reactions += r.reactions;
     }
+  };
+
+  if (candidateIndices) {
+    for (const idx of candidateIndices) inspectRow(snapRows[idx]);
+  } else {
+    for (const r of snapRows) inspectRow(r);
   }
 
   const groups = [...byChat.values()].sort((a, b) => a.firstDate.localeCompare(b.firstDate));

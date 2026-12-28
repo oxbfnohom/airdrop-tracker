@@ -182,37 +182,44 @@ export default function Dashboard() {
   const load = useCallback(async () => {
     setRefreshing(true);
     try {
-      const [aRes, pRes, oRes, tRes] = await Promise.all([
-        fetch("/api/auth/me").catch(() => null),
-        fetch("/api/projects"),
-        fetch("/api/opportunities"),
-        fetch("/api/tge"),
-      ]);
-      const a = aRes && aRes.ok ? await aRes.json().catch(() => null) : null;
-      const p = pRes.ok ? await pRes.json().catch(() => null) : null;
-      const o = oRes.ok ? await oRes.json().catch(() => null) : null;
-      const t = tRes.ok ? await tRes.json().catch(() => null) : null;
-      if (a) setAuth(a);
-      if (p) {
-        setIsGuest(Boolean(p.guest || (a && !a.authenticated)));
-        setProjects(p.projects ?? []);
-        setStreak(p.streak ?? 0);
-        if (p.calendar) setCalendar(p.calendar);
-      } else if (a) {
-        setIsGuest(!a.authenticated);
-      }
-      if (o) {
-        const opps: OppPreview[] = o.opportunities ?? [];
-        setOppoCount(opps.length);
-        setAllOppos(opps);
-        setTopOppos(opps.slice(0, 3));
-        setOppPerDay(o.perDay ?? {});
-      }
-      if (t) {
-        setTgeEvents(t.events ?? []);
-      }
-    } catch {
-      // keep last good state on transient network failure
+      // Load fast endpoints first so UI never blocks on opportunities
+      const fastTask = Promise.allSettled([
+        fetch("/api/auth/me").then((r) => (r.ok ? r.json() : null)),
+        fetch("/api/projects").then((r) => (r.ok ? r.json() : null)),
+        fetch("/api/tge").then((r) => (r.ok ? r.json() : null)),
+      ]).then(([aRes, pRes, tRes]) => {
+        const a = aRes.status === "fulfilled" ? aRes.value : null;
+        const p = pRes.status === "fulfilled" ? pRes.value : null;
+        const t = tRes.status === "fulfilled" ? tRes.value : null;
+        if (a) setAuth(a);
+        if (p) {
+          setIsGuest(Boolean(p.guest || (a && !a.authenticated)));
+          setProjects(p.projects ?? []);
+          setStreak(p.streak ?? 0);
+          if (p.calendar) setCalendar(p.calendar);
+        } else if (a) {
+          setIsGuest(!a.authenticated);
+        }
+        if (t) {
+          setTgeEvents(t.events ?? []);
+        }
+      });
+
+      const oppTask = fetch("/api/opportunities")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((o) => {
+          if (!o) return;
+          const opps: OppPreview[] = o.opportunities ?? [];
+          setOppoCount(opps.length);
+          setAllOppos(opps);
+          setTopOppos(opps.slice(0, 3));
+          setOppPerDay(o.perDay ?? {});
+        })
+        .catch(() => {
+          // keep last good state on transient network failure
+        });
+
+      await Promise.allSettled([fastTask, oppTask]);
     } finally {
       setRefreshing(false);
     }
