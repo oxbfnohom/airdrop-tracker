@@ -233,7 +233,7 @@ Kalau AirdropTracker membantu garapan harian lo, dukungan seikhlasnya sangat ber
 
 **EVM** (`ETH · BSC · Base · Arbitrum · Polygon`)
 ```text
-0x32125c40CfccAD2C809AD9F83EfccE270647f04E
+0x7fC9557570DB851A1463EeAB078AC6D137B3A075
 ```
 
 </div>
