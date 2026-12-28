@@ -85,7 +85,7 @@ const IconSearch = () => (
   </Icon>
 );
 
-const SUPPORT_EVM_ADDRESS = "0x32125c40CfccAD2C809AD9F83EfccE270647f04E";
+const SUPPORT_EVM_ADDRESS = "0x7fC9557570DB851A1463EeAB078AC6D137B3A075";
 const SUPPORT_EVM_SHORT = `${SUPPORT_EVM_ADDRESS.slice(0, 6)}…${SUPPORT_EVM_ADDRESS.slice(-4)}`;
 const SUPPORT_NETWORKS = ["ETH", "BSC", "Base", "Arbitrum", "Polygon"] as const;
 const SOCIAL_X_URL = "https://x.com/OxbfnoHome";
