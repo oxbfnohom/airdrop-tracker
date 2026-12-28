@@ -4,10 +4,12 @@
 
 # AirdropTracker
 
-### Multi-user airdrop radar, daily quest tracker & Telegram Bot workspaces
+### Multi-user airdrop radar, 3-group news feed & daily quest tracker via 1 Telegram Bot
 
-**Turn noisy Telegram alpha groups into clean, tiered opportunities, auto-merge missions across groups without duplicates, and isolate every user's progress inside their own Telegram Bot workspace — no Google login and no wallet connection required.**
-Runs full-featured with optional LLM (`LLM_ENABLED=0` for zero-token mode).
+**Live site:** **[https://airdrop-tracker-id.vercel.app](https://airdrop-tracker-id.vercel.app)** · **Official bot:** **[@airdroptrackeridbot](https://t.me/airdroptrackeridbot)**
+
+**Turn noisy Telegram alpha groups into clean news & tiered opportunities, auto-merge missions across groups without duplicates, and isolate every user's progress inside their own workspace with 1-click Telegram START, no Google, no BotFather, and no wallet connect required**
+Runs full-featured with optional LLM (`LLM_ENABLED=0` for zero-token mode)
 
 <br/>
 

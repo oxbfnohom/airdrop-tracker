@@ -4,10 +4,12 @@
 
 # AirdropTracker
 
-### Radar peluang airdrop, checklist garapan harian & sinkronisasi Bot Telegram multi-user
+### Radar peluang airdrop, berita 3 grup & tracking garapan harian via 1 Bot Telegram
 
-**Ubah ribuan pesan grup Telegram jadi peluang ber-tier yang rapi, gabungkan task lintas grup otomatis tanpa duplikat, dan simpan progres tiap pengguna di workspace terisolasi — cukup pakai Bot Telegram sendiri tanpa Google atau konek wallet.**
-Jalan dengan mode 0-token (`LLM_ENABLED=0`) maupun riset LLM opsional.
+**Situs resmi:** **[https://airdrop-tracker-id.vercel.app](https://airdrop-tracker-id.vercel.app)** · **Bot resmi:** **[@airdroptrackeridbot](https://t.me/airdroptrackeridbot)**
+
+**Ubah ribuan pesan grup Telegram jadi berita & peluang ber-tier yang rapi, gabungkan task lintas grup otomatis tanpa duplikat, dan simpan progres tiap pengguna di workspace terisolasi dengan 1 klik START di bot resmi tanpa Google, tanpa BotFather, dan tanpa konek wallet**
+Jalan dengan mode 0-token (`LLM_ENABLED=0`) maupun riset LLM opsional
 
 <br/>
 
