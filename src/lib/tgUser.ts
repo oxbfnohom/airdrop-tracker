@@ -66,21 +66,53 @@ interface ChatEntity {
   id?: unknown;
 }
 
+declare global {
+  // eslint-disable-next-line no-var
+  var __tg_archive_busy: boolean | undefined;
+  // eslint-disable-next-line no-var
+  var __tg_archive_last_done: number | undefined;
+  // eslint-disable-next-line no-var
+  var __tg_deep_archive_last_done: number | undefined;
+}
+
+const ARCHIVE_COOLDOWN_MS = 30_000;
+const DEEP_ARCHIVE_COOLDOWN_MS = 10 * 60_000;
+
 /** Archive every message from every joined chat into tg_messages (newest last). */
 export async function archiveJoinedChats(
   limitPerChat = 20,
+  opts?: { isDeep?: boolean },
 ): Promise<{ messages: TgMessage[]; sessionLost: boolean }> {
-  const made = await makeClient();
-  if (!made) return { messages: [], sessionLost: false };
-  const { client, hadSession } = made;
-  if (!hadSession) {
-    await client.destroy();
-    // a saved session that no longer authorizes = logged out elsewhere / revoked
-    return { messages: [], sessionLost: Boolean(loadSession().saved) };
+  if (!userbotConfigured()) return { messages: [], sessionLost: false };
+  if (globalThis.__tg_archive_busy) {
+    console.log("[tg-archive] skipped — previous archive run still in flight");
+    return { messages: [], sessionLost: false };
+  }
+  const now = Date.now();
+  if (opts?.isDeep) {
+    if (globalThis.__tg_deep_archive_last_done && now - globalThis.__tg_deep_archive_last_done < DEEP_ARCHIVE_COOLDOWN_MS) {
+      const waitSec = Math.ceil((DEEP_ARCHIVE_COOLDOWN_MS - (now - globalThis.__tg_deep_archive_last_done)) / 1000);
+      console.log(`[tg-archive] deep scan skipped — cooldown (${waitSec}s left)`);
+      return { messages: [], sessionLost: false };
+    }
+  } else if (globalThis.__tg_archive_last_done && now - globalThis.__tg_archive_last_done < ARCHIVE_COOLDOWN_MS) {
+    const waitSec = Math.ceil((ARCHIVE_COOLDOWN_MS - (now - globalThis.__tg_archive_last_done)) / 1000);
+    console.log(`[tg-archive] skipped — cooldown (${waitSec}s left)`);
+    return { messages: [], sessionLost: false };
   }
 
-  const messages: TgMessage[] = [];
+  globalThis.__tg_archive_busy = true;
+  let client: TelegramClient | null = null;
   try {
+    const made = await makeClient();
+    if (!made) return { messages: [], sessionLost: false };
+    client = made.client;
+    if (!made.hadSession) {
+      // a saved session that no longer authorizes = logged out elsewhere / revoked
+      return { messages: [], sessionLost: Boolean(loadSession().saved) };
+    }
+
+    const messages: TgMessage[] = [];
     const dialogs = await client.getDialogs({ limit: 200 });
     for (const d of dialogs) {
       const entity = d.entity as ChatEntity;
@@ -153,13 +185,17 @@ export async function archiveJoinedChats(
     if (n > 0) console.log(`[tg-archive] +${n} messages (${messages.length} scanned)`);
     return { messages, sessionLost: false };
   } finally {
-    await client.destroy();
+    await client?.destroy().catch(() => {});
+    const doneAt = Date.now();
+    globalThis.__tg_archive_last_done = doneAt;
+    if (opts?.isDeep) globalThis.__tg_deep_archive_last_done = doneAt;
+    globalThis.__tg_archive_busy = false;
   }
 }
 
-/** Deep scan: pull long history from every joined chat (one-time per add, heavy). */
+/** Deep scan: pull long history from every joined chat (guarded by single-flight mutex + 10m cooldown). */
 export async function deepArchiveChats(limitPerChat = 2000): Promise<number> {
-  const { messages } = await archiveJoinedChats(limitPerChat);
+  const { messages } = await archiveJoinedChats(limitPerChat, { isDeep: true });
   return messages.length;
 }
 
@@ -170,6 +206,7 @@ export async function deepArchiveChats(limitPerChat = 2000): Promise<number> {
  */
 export async function downloadPhoto(chat: string, messageId: number): Promise<string | null> {
   if (!userbotConfigured() || !isAllowedTgChat(chat)) return null;
+  if (globalThis.__tg_archive_busy) return null;
   let client: TelegramClient | null = null;
   try {
     const made = await makeClient();

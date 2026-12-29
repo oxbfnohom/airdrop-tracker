@@ -10,7 +10,7 @@ module.exports = {
       args: "start --port 3111",
       cwd: __dirname,
       autorestart: true,
-      max_memory_restart: "600M",
+      max_memory_restart: "800M",
       restart_delay: 5000,
       env: {
         NODE_ENV: "production",

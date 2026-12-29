@@ -1113,6 +1113,8 @@ function guessChannel(p: ProjectRow): string | null {
 declare global {
   // eslint-disable-next-line no-var
   var __poll_busy: boolean | undefined;
+  // eslint-disable-next-line no-var
+  var __backfill_busy: boolean | undefined;
 }
 
 export async function pollNews(): Promise<number> {
@@ -1799,7 +1801,13 @@ function insertMissions(projectId: number, missions: MissionSeed[]): string[] {
  * - Stamp `backfill_last:<id>` + counter `backfill_tries:<id>` biar project yang emang
  *   gak pernah dibahas grup gak jalan deep-scan berat terus-menerus (max 8x coba).
  */
-export function backfillPendingProjects(minGapMs = 0): void {  const rows = db
+export function backfillPendingProjects(minGapMs = 0): void {
+  if (globalThis.__backfill_busy) {
+    console.log("[backfill-reconcile] skipped — previous run still in flight");
+    return;
+  }
+
+  const rows = db
     .prepare(
       `SELECT p.id FROM projects p
        WHERE p.status = 'active'
@@ -1809,6 +1817,9 @@ export function backfillPendingProjects(minGapMs = 0): void {  const rows = db
     .all() as Array<{ id: number }>;
 
   const now = Date.now();
+  const queue: Array<{ id: number; name: string }> = [];
+  const seenBrands = new Set<string>();
+
   for (const r of rows) {
     const last = db.prepare("SELECT value FROM settings WHERE key = ?").get(`backfill_last:${r.id}`) as
       | { value: string }
@@ -1817,21 +1828,49 @@ export function backfillPendingProjects(minGapMs = 0): void {  const rows = db
     const tries = db.prepare("SELECT value FROM settings WHERE key = ?").get(`backfill_tries:${r.id}`) as
       | { value: string }
       | undefined;
-    if ((Number(tries?.value ?? 0)) >= 8) continue;
+    if (Number(tries?.value ?? 0) >= 8) continue;
 
-    const p = db.prepare("SELECT id, name, url FROM projects WHERE id = ?").get(r.id) as { id: number; name: string; url: string } | undefined;
+    const p = db.prepare("SELECT id, name, url FROM projects WHERE id = ?").get(r.id) as
+      | { id: number; name: string; url: string }
+      | undefined;
     if (!p) continue;
-    // stamp + counter dululu, biar tick berikutnya gak nembak dua kali
+
+    // Dedupe by normalized project name/brand so multiple workspaces adopting the
+    // same project (e.g. Vodafone) never scan it concurrently or redundantly in one pass.
+    const brandKey = normName(p.name) || `id:${p.id}`;
+    if (seenBrands.has(brandKey)) {
+      db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(`backfill_last:${p.id}`, String(now));
+      continue;
+    }
+    seenBrands.add(brandKey);
+
+    // Stamp + counter duluan, biar tick berikutnya gak nembak dua kali
     db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(`backfill_last:${p.id}`, String(now));
     db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(
       `backfill_tries:${p.id}`,
       String(Number(tries?.value ?? 0) + 1),
     );
-    console.log(`[backfill-reconcile] project ${p.id} (${p.name}) belum ke-backfill, jalanin ulang`);
-    void deepBackfillProject(p.id)
-      .then((res) => console.log(`[backfill-reconcile] project ${p.id}: +${res.news} news, +${res.missions} missions`))
-      .catch((e: unknown) => console.error(`[backfill-reconcile] project ${p.id} gagal:`, e));
+    queue.push({ id: p.id, name: p.name });
   }
+
+  if (queue.length === 0) return;
+
+  globalThis.__backfill_busy = true;
+  void (async () => {
+    try {
+      for (const p of queue) {
+        console.log(`[backfill-reconcile] project ${p.id} (${p.name}) belum ke-backfill, jalanin ulang`);
+        try {
+          const res = await deepBackfillProject(p.id);
+          console.log(`[backfill-reconcile] project ${p.id}: +${res.news} news, +${res.missions} missions`);
+        } catch (e: unknown) {
+          console.error(`[backfill-reconcile] project ${p.id} gagal:`, e);
+        }
+      }
+    } finally {
+      globalThis.__backfill_busy = false;
+    }
+  })();
 }
 
 /**
@@ -1928,12 +1967,16 @@ export async function relinkMissions(projectId: number): Promise<number> {
   }
 }
 
-export async function deepBackfillProject(projectId: number): Promise<{ news: number; missions: number }> {
+export async function deepBackfillProject(
+  projectId: number,
+  opts?: { refreshTg?: boolean },
+): Promise<{ news: number; missions: number }> {
   const p = db.prepare("SELECT * FROM projects WHERE id = ?").get(projectId) as ProjectRow | undefined;
   if (!p) return { news: 0, missions: 0 };
 
-  // Tarik histori terbaru dari 3 grup Telegram terkunci saja
-  if (userbotConfigured()) {
+  // Baca arsip lokal tg_messages langsung; refresh TG hanya opsional dan tetap
+  // di belakang single-flight mutex + cooldown >= 10 menit di tgUser.ts.
+  if (opts?.refreshTg && userbotConfigured()) {
     await deepArchiveChats(2000).catch(() => 0);
   }
 

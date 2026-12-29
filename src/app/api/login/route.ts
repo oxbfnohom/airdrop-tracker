@@ -15,10 +15,15 @@ export async function POST(req: Request) {
   }
 
   const token = crypto.createHash("sha256").update(`at:${pin}`).digest("hex").slice(0, 32);
+  const proto = (req.headers.get("x-forwarded-proto") ?? "").split(",")[0]?.trim().toLowerCase() ?? "";
+  const isHttps = proto === "https" || new URL(req.url).protocol === "https:";
+  const host = (req.headers.get("x-forwarded-host") || req.headers.get("host") || "").toLowerCase();
+  const isLocal = /^(127\.0\.0\.1|localhost|\[::1\])(:|$)/.test(host);
   const res = NextResponse.json({ ok: true });
   res.cookies.set("at_auth", token, {
     httpOnly: true,
     sameSite: "lax",
+    secure: isHttps || (process.env.NODE_ENV === "production" && !isLocal),
     maxAge: 60 * 60 * 24 * 30,
     path: "/",
   });
