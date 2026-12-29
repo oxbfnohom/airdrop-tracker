@@ -468,7 +468,6 @@ export function buildCentralCommandReply(ws: WorkspaceRow, text: string): Centra
       text: [
         `🤖 <b>AIRDROPTRACKER BOT</b>`,
         `Akun: <b>${escHtml(ws.label)}</b>`,
-        `👥 Total pengguna: <b>${totalUsers.toLocaleString("id-ID")}</b>`,
         ``,
         `Pilih tombol di bawah atau ketik <code>/</code>`,
         `• /garapan : progres & checklist harian`,
@@ -678,7 +677,6 @@ export function buildCentralCommandReply(ws: WorkspaceRow, text: string): Centra
         `• Project aktif: <b>${views.length}</b>`,
         `• Streak tertinggi: <b>${bestStreak} hari</b>`,
         `• Jadwal TGE: <b>${tgeCount}</b>`,
-        `• 👥 Total pengguna: <b>${totalUsers.toLocaleString("id-ID")}</b>`,
       ].join("\n"),
       replyMarkup: inlineBar("streak", "/app?tab=today"),
     };

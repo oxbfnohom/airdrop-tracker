@@ -8,7 +8,6 @@ import {
   CENTRAL_TOKEN_MARKER,
   editCentralMessage,
   findOrCreateTelegramWorkspace,
-  getCentralUserCount,
   getCentralWebhookSecret,
   sendCentralMessage,
 } from "@/lib/centralBot";
@@ -130,7 +129,6 @@ export async function POST(req: Request, ctx: { params: Promise<{ secret: string
       [
         `✅ <b>Terverifikasi!</b>`,
         `Akun <b>${ws.label}</b> langsung masuk di browser kamu`,
-        `👥 Total pengguna: <b>${getCentralUserCount().toLocaleString("id-ID")}</b>`,
         ``,
         `Semua garapan, checklist, berita &amp; peluang bisa langsung dipantau lewat tombol di bawah atau menu <code>/</code>`,
       ].join("\n"),
@@ -155,7 +153,6 @@ export async function POST(req: Request, ctx: { params: Promise<{ secret: string
       [
         `👋 <b>Halo ${created.label}!</b>`,
         `Selamat datang di <b>AirdropTracker Bot</b>`,
-        `👥 Total pengguna: <b>${getCentralUserCount().toLocaleString("id-ID")}</b>`,
         ``,
         `Pilih menu cepat lewat tombol di bawah atau ketik <code>/</code> buat lihat semua perintah`,
       ].join("\n"),
