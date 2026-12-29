@@ -94,6 +94,7 @@ Bot resmi: **[@airdroptrackeridbot](https://t.me/airdroptrackeridbot)**
 ├── README.en.md
 ├── .env.example
 ├── .gitignore
+├── .gitattributes
 ├── src
 │   ├── main.rs
 │   ├── engine.rs
@@ -113,7 +114,7 @@ Bot resmi: **[@airdroptrackeridbot](https://t.me/airdroptrackeridbot)**
     └── _next/
 ```
 
-`static/` berisi build UI web siap saji (HTML, CSS, JS, font, ikon, avatar grup). Folder ini **bukan** source TypeScript; source aplikasi yang dirawat di repo ini hanya Rust di `src/`.
+`static/` berisi build UI web siap saji (HTML, CSS, JS, font, ikon, avatar grup). Folder ini **bukan** source TypeScript; source aplikasi yang dirawat di repo ini hanya Rust di `src/`. Folder `static/` ditandai sebagai aset vendored/generated di `.gitattributes` agar GitHub Languages menghitung source Rust, bukan bundle UI.
 
 ---
 

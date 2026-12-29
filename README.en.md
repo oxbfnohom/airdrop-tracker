@@ -54,6 +54,7 @@ hyper + tokio (src/main.rs)
 ├── LICENSE
 ├── .env.example
 ├── .gitignore
+├── .gitattributes
 ├── src/
 │   ├── main.rs
 │   ├── engine.rs
@@ -65,6 +66,8 @@ hyper + tokio (src/main.rs)
 │   └── html.rs
 └── static/            prebuilt web UI assets (HTML/CSS/JS/fonts/icons)
 ```
+
+`static/` holds prebuilt UI assets (not TypeScript source); the only maintained application source is Rust in `src/`. It is marked as vendored/generated in `.gitattributes` so GitHub Languages reports Rust instead of the UI bundle.
 
 ## Requirements
 
