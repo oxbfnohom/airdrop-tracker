@@ -358,7 +358,7 @@ export default function NewsPanel({
   const [srcFilter, setSrcFilter] = useState<string>("all");
   const [onlyImportant, setOnlyImportant] = useState(false);
   const [q, setQ] = useState("");
-  const [visibleLimit, setVisibleLimit] = useState(40);
+  const [visibleLimit, setVisibleLimit] = useState(20);
   const [showAllProjects, setShowAllProjects] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const toast = useToast();
@@ -380,7 +380,9 @@ export default function NewsPanel({
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- polling client-side, setState memang post-fetch
     void load();
-    const t = setInterval(() => void load(), 30_000);
+    const t = setInterval(() => {
+      if (!document.hidden) void load();
+    }, 120_000);
     return () => clearInterval(t);
   }, [load]);
 
@@ -584,7 +586,7 @@ export default function NewsPanel({
               value={q}
               onChange={(e) => {
                 setQ(e.target.value);
-                setVisibleLimit(40);
+                setVisibleLimit(20);
               }}
               placeholder="Cari berita, project, atau grup…"
               className="min-h-10.5 w-full rounded-[11px] border border-border bg-well/90 pl-10 pr-9 text-[13px] text-text placeholder:text-faint transition-colors focus:border-accent/55 focus:outline-none"
@@ -631,7 +633,7 @@ export default function NewsPanel({
             type="button"
             onClick={() => {
               setOnlyImportant((v) => !v);
-              setVisibleLimit(40);
+              setVisibleLimit(20);
             }}
             className={`cursor-pointer rounded-[10px] border px-3 py-1.5 text-left transition-colors ${
               onlyImportant
@@ -763,7 +765,7 @@ export default function NewsPanel({
                     type="button"
                     onClick={() => {
                       setTimeFilter(tf);
-                      setVisibleLimit(40);
+                      setVisibleLimit(20);
                     }}
                     className={`cursor-pointer rounded-full border px-2.5 py-1 font-mono text-[10.5px] font-medium transition-colors ${
                       active
@@ -788,7 +790,7 @@ export default function NewsPanel({
                     setProjFilter("all");
                     setSrcFilter("all");
                     setCat("all");
-                    setVisibleLimit(40);
+                    setVisibleLimit(20);
                   }}
                   ariaLabel="Sumber berita"
                   items={[
@@ -813,7 +815,7 @@ export default function NewsPanel({
                   value={cat}
                   onChange={(e) => {
                     setCat(e.target.value);
-                    setVisibleLimit(40);
+                    setVisibleLimit(20);
                   }}
                   aria-label="Filter kategori berita"
                   className="min-h-8.5 cursor-pointer rounded-[9px] border border-border bg-surface px-2.5 font-mono text-[10.5px] text-text focus:border-accent/55 focus:outline-none"
@@ -894,7 +896,7 @@ export default function NewsPanel({
                     setSrcFilter("all");
                     setOnlyImportant(false);
                     setQ("");
-                    setVisibleLimit(40);
+                    setVisibleLimit(20);
                   }}
                   className="cursor-pointer font-mono text-[10.5px] text-muted underline-offset-2 hover:text-text hover:underline"
                 >
@@ -942,10 +944,10 @@ export default function NewsPanel({
               {filtered.length > visibleLimit && (
                 <button
                   type="button"
-                  onClick={() => setVisibleLimit((v) => v + 40)}
+                  onClick={() => setVisibleLimit((v) => v + 20)}
                   className="btn-secondary min-h-10 w-full cursor-pointer font-mono text-[11.5px] font-semibold lowercase text-text hover:border-accent/50"
                 >
-                  muat {Math.min(40, filtered.length - visibleLimit)} berita lagi ({filtered.length - visibleLimit} tersisa) ↓
+                  muat {Math.min(20, filtered.length - visibleLimit)} berita lagi ({filtered.length - visibleLimit} tersisa) ↓
                 </button>
               )}
             </div>

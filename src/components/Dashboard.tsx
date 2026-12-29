@@ -230,7 +230,7 @@ export default function Dashboard() {
     void load();
     const t = setInterval(() => {
       if (!document.hidden) void load();
-    }, 30_000);
+    }, 120_000);
     return () => clearInterval(t);
   }, [load]);
 

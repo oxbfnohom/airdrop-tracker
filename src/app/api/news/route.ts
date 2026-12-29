@@ -138,7 +138,7 @@ interface PublicNewsCache {
   ts: number;
   items: MergedNewsItem[];
 }
-const PUBLIC_NEWS_TTL_MS = 30_000;
+const PUBLIC_NEWS_TTL_MS = 120_000;
 let publicNewsCache: PublicNewsCache | null = null;
 
 function buildPublicNewsFeed(): MergedNewsItem[] {
@@ -283,7 +283,10 @@ export async function GET(req: Request) {
 
   if (scope === "public") {
     const items = buildPublicNewsFeed();
-    return NextResponse.json({ items, scope: "public" });
+    return NextResponse.json(
+      { items, scope: "public" },
+      { headers: { "Cache-Control": "private, max-age=30, stale-while-revalidate=120" } },
+    );
   }
 
   const wsId = await getCurrentWorkspaceId();

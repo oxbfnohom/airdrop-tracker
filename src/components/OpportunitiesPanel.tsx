@@ -61,7 +61,7 @@ const TIER_COLOR: Record<string, string> = {
 
 const TYPE_ORDER = ["testnet", "mainnet", "retro", "quest", "node", "nft", "waitlist", "social", "bot", "other"];
 const TIER_RANK: Record<string, number> = { S: 0, A: 1, B: 2, C: 3 };
-const PAGE_SIZE = 24;
+const PAGE_SIZE = 16;
 
 function verifyFundingUrl(name: string): string {
   return `https://x.com/search?q=${encodeURIComponent(`"${name}" funding raised`)}&f=live`;
@@ -134,7 +134,7 @@ export default function OpportunitiesPanel({
     void load();
     const t = setInterval(() => {
       if (!document.hidden) void load();
-    }, 30_000);
+    }, 120_000);
     return () => clearInterval(t);
   }, [load]);
 

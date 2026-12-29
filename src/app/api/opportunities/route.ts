@@ -70,6 +70,7 @@ interface CachedOppResponse {
 }
 const OPP_CACHE_TTL_MS = 5 * 60_000;
 const oppResponseCache = new Map<string, CachedOppResponse>();
+let oppRebuildInFlight = false;
 
 function getOppGlobalSignature(): string {
   const oStat = db
@@ -80,8 +81,7 @@ function getOppGlobalSignature(): string {
        FROM opportunities`,
     )
     .get() as { c: number; m: number; n: number; d: number };
-  const tStat = db.prepare("SELECT COALESCE(MAX(id),0) AS m FROM tg_messages").get() as { m: number };
-  return `${oStat.c}:${oStat.m}:${oStat.n}:${oStat.d}:${tStat.m}`;
+  return `${oStat.c}:${oStat.m}:${oStat.n}:${oStat.d}`;
 }
 
 function stripInternal(cards: MergedOppCard[], adoptedByProj?: Map<number, string>): unknown[] {
@@ -117,6 +117,25 @@ function buildAllMergedSnapshot(sig: string): { opportunities: MergedOppCard[]; 
   if (hit && hit.sig === sig && Date.now() - hit.ts < OPP_CACHE_TTL_MS) {
     return hit.data;
   }
+  // Stale-while-revalidate: jika sudah ada cache master lama dan belum terlalu basi (<20 mnt),
+  // kembalikan langsung dalam ~15ms dan jadwalkan rebuild di background tanpa membekukan user!
+  if (hit && Date.now() - hit.ts < 20 * 60_000) {
+    if (!oppRebuildInFlight) {
+      oppRebuildInFlight = true;
+      setTimeout(() => {
+        try {
+          computeAndCacheMaster(getOppGlobalSignature());
+        } finally {
+          oppRebuildInFlight = false;
+        }
+      }, 20);
+    }
+    return hit.data;
+  }
+  return computeAndCacheMaster(sig);
+}
+
+function computeAndCacheMaster(sig: string): { opportunities: MergedOppCard[]; perDay: Record<string, number> } {
 
   const rawRows = db
     .prepare(
@@ -449,8 +468,11 @@ export async function GET(req: Request) {
     }
   }
 
-  return NextResponse.json({
-    opportunities: stripInternal(filtered, adoptedByProj),
-    perDay: master.perDay,
-  });
+  return NextResponse.json(
+    {
+      opportunities: stripInternal(filtered, adoptedByProj),
+      perDay: master.perDay,
+    },
+    { headers: { "Cache-Control": "private, max-age=30, stale-while-revalidate=120" } },
+  );
 }
