@@ -372,15 +372,103 @@ function shortSnippet(raw: string, max = 110): string {
   return clean.length > max ? `${clean.slice(0, max - 1).trim()}…` : clean;
 }
 
+export function getCentralUserCount(): number {
+  try {
+    const row = db
+      .prepare("SELECT COUNT(*) AS c FROM workspaces WHERE bot_token_enc = ?")
+      .get(CENTRAL_TOKEN_MARKER) as { c: number } | undefined;
+    return row?.c ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
 /** Bangun balasan command / tombol bot pusat khusus untuk data workspace milik user tersebut. */
 export function buildCentralCommandReply(ws: WorkspaceRow, text: string): CentralBotReplyPayload | null {
   const cmd = normalizeCentralAction(text);
+  const totalUsers = getCentralUserCount();
+
+  if (cmd === "/stats") {
+    const adminCid = process.env.TELEGRAM_CHAT_ID?.trim();
+    if (!adminCid || (String(ws.bot_chat_id) !== adminCid && !ws.is_admin)) {
+      return null;
+    }
+    const activeSessions = (
+      db
+        .prepare(
+          `SELECT COUNT(DISTINCT w.id) AS n
+           FROM workspaces w JOIN sessions s ON s.workspace_id = w.id
+           WHERE w.bot_token_enc = ? AND s.expires_at > datetime('now')`,
+        )
+        .get(CENTRAL_TOKEN_MARKER) as { n: number }
+    ).n;
+    const activeBuilders = (
+      db
+        .prepare(
+          `SELECT COUNT(DISTINCT workspace_id) AS n FROM projects
+           WHERE workspace_id IN (SELECT id FROM workspaces WHERE bot_token_enc = ?)`,
+        )
+        .get(CENTRAL_TOKEN_MARKER) as { n: number }
+    ).n;
+    const totalProj = (
+      db
+        .prepare(
+          `SELECT COUNT(*) AS n FROM projects
+           WHERE workspace_id IN (SELECT id FROM workspaces WHERE bot_token_enc = ?)`,
+        )
+        .get(CENTRAL_TOKEN_MARKER) as { n: number }
+    ).n;
+    const totalTasks = (
+      db
+        .prepare(
+          `SELECT COUNT(*) AS n FROM tasks
+           WHERE project_id IN (SELECT id FROM projects WHERE workspace_id IN (SELECT id FROM workspaces WHERE bot_token_enc = ?))`,
+        )
+        .get(CENTRAL_TOKEN_MARKER) as { n: number }
+    ).n;
+    const top = db
+      .prepare(
+        `SELECT w.label,
+                (SELECT COUNT(*) FROM projects p WHERE p.workspace_id = w.id) AS p,
+                (SELECT COUNT(*) FROM tasks t JOIN projects p ON p.id = t.project_id WHERE p.workspace_id = w.id) AS t
+         FROM workspaces w
+         WHERE w.bot_token_enc = ?
+         ORDER BY p DESC, t DESC
+         LIMIT 5`,
+      )
+      .all(CENTRAL_TOKEN_MARKER) as Array<{ label: string; p: number; t: number }>;
+    const newest = db
+      .prepare(
+        `SELECT label FROM workspaces
+         WHERE bot_token_enc = ?
+         ORDER BY id DESC LIMIT 5`,
+      )
+      .all(CENTRAL_TOKEN_MARKER) as Array<{ label: string }>;
+
+    return {
+      text: [
+        `📊 <b>ADMIN STATS</b>`,
+        `• Total pengguna: <b>${totalUsers}</b>`,
+        `• Sesi browser aktif: <b>${activeSessions}</b>`,
+        `• User udah garap: <b>${activeBuilders}</b>`,
+        `• Total garapan / task: <b>${totalProj}</b> / <b>${totalTasks}</b>`,
+        ``,
+        `<b>Top 5 aktif</b>`,
+        ...top.map((r) => `• ${escHtml(r.label)} · ${r.p}p / ${r.t}t`),
+        ``,
+        `<b>5 terbaru</b>`,
+        ...newest.map((r) => `• ${escHtml(r.label)}`),
+      ].join("\n"),
+      replyMarkup: inlineBar("streak", "/app"),
+    };
+  }
 
   if (cmd === "/help") {
     return {
       text: [
         `🤖 <b>AIRDROPTRACKER BOT</b>`,
         `Akun: <b>${escHtml(ws.label)}</b>`,
+        `👥 Total pengguna: <b>${totalUsers.toLocaleString("id-ID")}</b>`,
         ``,
         `Pilih tombol di bawah atau ketik <code>/</code>`,
         `• /garapan : progres & checklist harian`,
@@ -590,6 +678,7 @@ export function buildCentralCommandReply(ws: WorkspaceRow, text: string): Centra
         `• Project aktif: <b>${views.length}</b>`,
         `• Streak tertinggi: <b>${bestStreak} hari</b>`,
         `• Jadwal TGE: <b>${tgeCount}</b>`,
+        `• 👥 Total pengguna: <b>${totalUsers.toLocaleString("id-ID")}</b>`,
       ].join("\n"),
       replyMarkup: inlineBar("streak", "/app?tab=today"),
     };
