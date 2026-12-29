@@ -1,2 +1,2 @@
 # Prebuilt web UI bundle: generated/vendored assets, excluded from GitHub language statistics
-static/** linguist-vendored linguist-generated
+static/** linguist-vendored linguist-generated linguist-detectable=false
