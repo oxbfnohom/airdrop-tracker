@@ -1,4 +1,4 @@
-const TOKEN = process.env.TELEGRAM_BOT_TOKEN || "";
+const TOKEN = process.env.CENTRAL_BOT_TOKEN?.trim() || process.env.TELEGRAM_BOT_TOKEN?.trim() || "";
 const CHAT_ID = process.env.TELEGRAM_CHAT_ID || "";
 
 export function telegramConfigured(): boolean {

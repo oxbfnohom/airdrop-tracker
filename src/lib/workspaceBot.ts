@@ -538,110 +538,13 @@ async function handleWorkspaceBotCommand(
  * Jalankan poller ringan khusus untuk bot milik user biasa (bukan bot global VPS di .env.local!).
  * Berjalan aman berdampingan dengan mode lokal terisolasi.
  */
-export function startWorkspaceBotPoller(workspaceId: number, origin = "http://127.0.0.1:3111"): void {
-  if (process.env.DISABLE_TELEGRAM === "1") {
-    console.log(`[ws-bot:${workspaceId}] skip poller: disabled via DISABLE_TELEGRAM=1`);
-    return;
-  }
-  const pollers = getPollSet();
-  if (pollers.has(workspaceId)) return;
-
-  const ws = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(workspaceId) as WorkspaceRow | undefined;
-  if (!ws || ws.is_admin || !ws.bot_token_enc || !ws.bot_chat_id) return;
-  if (ws.bot_chat_id.startsWith("local_") || !/^-?\d+$/.test(ws.bot_chat_id)) return;
-
-  const token = decryptSecret(ws.bot_token_enc);
-  const globalVpsToken = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
-  if (!token || token.toLowerCase().startsWith("demo:")) return;
-  // Proteksi mutlak: JANGAN pernah poll token yang sama dengan bot VPS global!
-  if (globalVpsToken && token === globalVpsToken) {
-    console.warn(`[ws-bot:${workspaceId}] skip poller: token sama dengan TELEGRAM_BOT_TOKEN VPS`);
-    return;
-  }
-
-  pollers.add(workspaceId);
-  const uname = ws.bot_username.trim().toLowerCase();
-  getPollUsernames().add(uname);
-  console.log(`[ws-bot:${workspaceId}] command poller started for @${ws.bot_username}`);
-
-  const offsetKey = `ws_bot_offset:${workspaceId}`;
-  let offset = Number(getSettingForWorkspace(workspaceId, offsetKey) ?? 0) || 0;
-
-  void (async function loop() {
-    while (pollers.has(workspaceId)) {
-      try {
-        const res = await fetch(
-          `https://api.telegram.org/bot${token}/getUpdates?offset=${offset}&timeout=15&allowed_updates=["message"]`,
-          { signal: AbortSignal.timeout(22_000) },
-        );
-        const data = (await res.json().catch(() => null)) as {
-          ok?: boolean;
-          description?: string;
-          result?: Array<{
-            update_id: number;
-            message?: { text?: string; chat?: { id?: number; type?: string } };
-          }>;
-        } | null;
-
-        if (!res.ok || !data?.ok || !Array.isArray(data.result)) {
-          if (res.status === 401 || res.status === 404) {
-            console.warn(`[ws-bot:${workspaceId}] stopping poller: token rejected (${res.status})`);
-            pollers.delete(workspaceId);
-            getPollUsernames().delete(uname);
-            return;
-          }
-          if (res.status === 409) {
-            console.warn(
-              `[ws-bot:${workspaceId}] HTTP 409 conflict on getUpdates (another poller is using @${ws.bot_username}): ${data?.description ?? "conflict"}`,
-            );
-            await new Promise((r) => setTimeout(r, 15_000));
-            continue;
-          }
-          console.warn(
-            `[ws-bot:${workspaceId}] getUpdates failed (status=${res.status}): ${data?.description ?? "unknown error"}`,
-          );
-          await new Promise((r) => setTimeout(r, 8_000));
-          continue;
-        }
-
-        const freshWs = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(workspaceId) as WorkspaceRow | undefined;
-        if (!freshWs || freshWs.bot_chat_id.startsWith("local_")) {
-          pollers.delete(workspaceId);
-          getPollUsernames().delete(uname);
-          return;
-        }
-
-        for (const u of data.result) {
-          offset = u.update_id + 1;
-          setSettingForWorkspace(workspaceId, offsetKey, String(offset));
-          const msg = u.message;
-          const chatId = msg?.chat?.id ? String(msg.chat.id) : "";
-          if (!msg?.text || msg.chat?.type !== "private") continue;
-          if (chatId !== freshWs.bot_chat_id) continue;
-          await handleWorkspaceBotCommand(freshWs, token, chatId, msg.text, origin);
-        }
-      } catch {
-        await new Promise((r) => setTimeout(r, 6_000));
-      }
-    }
-  })();
+export function startWorkspaceBotPoller(_workspaceId: number, _origin = "http://127.0.0.1:3111"): void {
+  void _workspaceId;
+  void _origin;
+  // Legacy per-user custom-bot system removed — all users now run on the single central bot
 }
 
-export function startAllWorkspaceBotPollers(origin = "http://127.0.0.1:3111"): void {
-  if (process.env.DISABLE_TELEGRAM === "1") {
-    console.log("[ws-bot] startAllWorkspaceBotPollers skipped via DISABLE_TELEGRAM=1");
-    return;
-  }
-  const rows = db
-    .prepare(
-      `SELECT id FROM workspaces
-       WHERE is_admin = 0
-         AND bot_token_enc != ''
-         AND bot_chat_id != ''
-         AND bot_chat_id NOT LIKE 'local_%'`,
-    )
-    .all() as Array<{ id: number }>;
-  for (const r of rows) {
-    startWorkspaceBotPoller(r.id, origin);
-  }
+export function startAllWorkspaceBotPollers(_origin = "http://127.0.0.1:3111"): void {
+  void _origin;
+  // Legacy per-user custom-bot pollers disabled — single central bot handles everything
 }

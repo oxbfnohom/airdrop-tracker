@@ -167,13 +167,12 @@ function escCmd(s: string): string {
 export function startBotPolling(): void {
   if (!telegramConfigured() || globalThis.__bot_started) return;
 
-  const centralSharesToken =
-    !process.env.CENTRAL_BOT_TOKEN?.trim() &&
-    Boolean(process.env.TELEGRAM_BOT_TOKEN?.trim()) &&
-    process.env.NODE_ENV === "production";
-  if (process.env.DISABLE_BOT_POLLING === "1" || centralSharesToken) {
+  const centralActive =
+    Boolean(process.env.CENTRAL_BOT_TOKEN?.trim()) ||
+    (Boolean(process.env.TELEGRAM_BOT_TOKEN?.trim()) && process.env.NODE_ENV === "production");
+  if (process.env.DISABLE_BOT_POLLING === "1" || centralActive) {
     globalThis.__bot_started = true;
-    console.log("[bot] polling disabled — central webhook handles updates");
+    console.log("[bot] legacy polling disabled — central bot webhook handles updates");
     return;
   }
 
