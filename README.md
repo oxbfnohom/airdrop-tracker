@@ -1,239 +1,342 @@
-<div align="center">
+# AirdropTracker Rust
 
-<img src="./src/app/icon.svg" alt="AirdropTracker Logo" width="84" height="84" />
+**Web server, API, bot Telegram, sync grup, dan cron AirdropTracker dalam satu binary Rust.**
 
-# AirdropTracker
+Situs live: **[airdrop-tracker-id.vercel.app](https://airdrop-tracker-id.vercel.app)**  
+Bot resmi: **[@airdroptrackeridbot](https://t.me/airdroptrackeridbot)**
 
-### Radar peluang airdrop, berita 3 grup & tracking garapan harian via 1 Bot Telegram
+[![Rust](https://img.shields.io/badge/Rust-2021-orange?style=for-the-badge&logo=rust)](https://www.rust-lang.org/)
+[![SQLite](https://img.shields.io/badge/SQLite-rusqlite-003B57?style=for-the-badge&logo=sqlite)](https://www.sqlite.org/)
+[![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)](./LICENSE)
 
-**Situs resmi:** **[https://airdrop-tracker-id.vercel.app](https://airdrop-tracker-id.vercel.app)** · **Bot resmi:** **[@airdroptrackeridbot](https://t.me/airdroptrackeridbot)**
-
-**Ubah ribuan pesan grup Telegram jadi berita & peluang ber-tier yang rapi, gabungkan task lintas grup otomatis tanpa duplikat, dan simpan progres tiap pengguna di workspace terisolasi dengan 1 klik START di bot resmi tanpa Google, tanpa BotFather, dan tanpa konek wallet**
-Jalan dengan mode 0-token (`LLM_ENABLED=0`) maupun riset LLM opsional
-
-<br/>
-
-[![Next.js 16](https://img.shields.io/badge/Next.js-16%20App%20Router-000000?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![SQLite](https://img.shields.io/badge/Storage-SQLite%20WAL-003B57?style=for-the-badge&logo=sqlite&logoColor=white)](https://sqlite.org/)
-[![Telegram Bot API](https://img.shields.io/badge/Auth%20%26%20Sync-Telegram%20Bot%20API-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://core.telegram.org/bots/api)
-[![Tailwind CSS 4](https://img.shields.io/badge/UI-Tailwind%204%20%2B%20Motion-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
-
-[![Live App](https://img.shields.io/badge/Live%20App-airdrop--tracker--id.vercel.app-22c55e?style=flat-square)](https://airdrop-tracker-id.vercel.app)
-[![Multi-User](https://img.shields.io/badge/Workspace-Terisolasi%20per%20User-38bdf8?style=flat-square)](#isolasi-data--keamanan-multi-user)
-[![Zero LLM](https://img.shields.io/badge/LLM-Opsional%20(0%20Token%20Ready)-f59e0b?style=flat-square)](#environment-variables-envlocal)
-[![On-Chain](https://img.shields.io/badge/Auto--Check-EVM%20V2%20%2B%20Solana-a78bfa?style=flat-square)](#fitur-utama)
-[![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
-
-**[Live App](https://airdrop-tracker-id.vercel.app) · [Fitur Utama](#fitur-utama) · [Arsitektur](#arsitektur-sistem) · [Cara Masuk (BotFather)](#cara-pakai-untuk-pengguna-baru) · [Isolasi & Keamanan](#isolasi-data--keamanan-multi-user) · [Self-Host / VPS](#instalasi--deploy-vps) · [English README](./README.en.md)**
-
-</div>
+> Source TypeScript/Next.js lama sudah diganti dengan implementasi Rust di repo ini. UI web yang sudah di-build tersedia sebagai aset statis di [`static/`](./static) dan dilayani langsung oleh server Rust. Tidak perlu Node.js, npm, atau toolchain TypeScript untuk menjalankan server.
 
 ---
 
 ## Daftar Isi
 
-- [Kenapa AirdropTracker](#kenapa-airdroptracker)
-- [Fitur Utama](#fitur-utama)
-- [Arsitektur Sistem](#arsitektur-sistem)
-- [Isolasi Data & Keamanan Multi-User](#isolasi-data--keamanan-multi-user)
-- [Cara Pakai untuk Pengguna Baru](#cara-pakai-untuk-pengguna-baru)
-- [Environment Variables (`.env.local`)](#environment-variables-envlocal)
-- [Instalasi & Deploy VPS](#instalasi--deploy-vps)
-- [Catatan Jujur & Batasan](#catatan-jujur--batasan)
-- [Troubleshooting](#troubleshooting)
-- [Lisensi & Dukungan](#lisensi--dukungan)
+- [Fitur](#fitur)
+- [Arsitektur](#arsitektur)
+- [Struktur Repository](#struktur-repository)
+- [Kebutuhan Build](#kebutuhan-build)
+- [Quick Start](#quick-start)
+- [Konfigurasi Environment](#konfigurasi-environment)
+- [CLI](#cli)
+- [Setup Telegram](#setup-telegram)
+- [Deploy Produksi](#deploy-produksi)
+- [API & Keamanan](#api--keamanan)
+- [Backup & Maintenance](#backup--maintenance)
+- [Catatan & Batasan](#catatan--batasan)
+- [Lisensi](#lisensi)
 
 ---
 
-## Kenapa AirdropTracker
+## Fitur
 
-Berburu airdrop dari banyak grup Telegram biasanya gagal di **empat titik yang sama**:
-
-1. **Info dobel & tercecer di banyak grup.** Proyek yang sama dibahas berkali-kali di beberapa grup alpha, kadang dengan tautan dan misi yang terpecah — bikin bingung mana yang asli dan mana yang duplikat.
-2. **Task sering ketukar antar garapan.** Menggabungkan pesan secara asal sering membuat misi proyek A nyasar ke proyek B, atau daily recap tercampur jadi kartu peluang palsu.
-3. **Progres harian gampang lupa & patah streak.** Tanpa kalender harian, radar TGE, dan pengingat Telegram, garapan aktif sering kelewat begitu saja.
-4. **Aplikasi publik butuh login ribet.** Kebanyakan tracker memaksa login Google atau tanda tangan wallet.
-
-> **AirdropTracker menyatukan semuanya dalam satu dashboard cepat:** radar peluang otomatis dari grup sumber terkunci, pencocokan & dedupe misi ketat per proyek, kalender streak harian, auto-check on-chain EVM & Solana, serta **workspace privat berbasis Bot Telegram milik pengguna sendiri** — tanpa Google dan tanpa konek wallet.
-
----
-
-## Fitur Utama
-
-### 1. Workspace Privat via Bot Telegram (Multi-User)
-- **Login sat-set cukup dengan `BOT_TOKEN` dari `@BotFather`** — lengkap dengan panduan 5 langkah ramah pemula dan tombol pintas langsung ke `@BotFather`.
-- **Sinkronisasi lintas perangkat** lewat 1-time **Magic Link** (berlaku 5 menit, dikirim ke Telegram pemilik bot) atau **Kode Pairing 6 digit**.
-- **Notifikasi real-time ke bot pribadi** — kartu progres harian yang ter-update otomatis, notifikasi garapan baru, status selesai/arsip/hapus, serta perintah `/garapan`, `/saran`, `/tge`, `/login`, `/pair`, dan `/logoutall`.
-- **Data terisolasi penuh** — project, checklist, berita, TGE, wallet pantauan, status skip/garap peluang, dan streak tersimpan terpisah per `workspace_id`.
-
-### 2. Radar Peluang & Sinkronisasi Misi Otomatis
-- **Sumber grup terkunci & real-time** — memantau hanya grup sumber resmi yang dikonfigurasi (chat pribadi dan grup lain tidak pernah masuk).
-- **Dedupe lintas grup & pembersihan otomatis** — posting proyek yang sama dari banyak grup digabung jadi satu kartu rapi lengkap dengan daftar link sumber aslinya.
-- **Filter ketat anti-noise** — menolak otomatis *daily recap*, digest multi-proyek, garapan tutup/tanpa airdrop, dan promo *mobile-only* (`play.google.com`, `apps.apple.com`, `.apk`).
-- **Penilaian Tier S/A/B/C komposit** — memperhitungkan kejelasan airdrop, *funding*, ukuran komunitas X, aktivitas komentar/reaksi di grup, serta otomatis menaikkan peluang **Instant Money** ke **Tier S**.
-- **Pencocokan misi ketat per proyek** — misi baru yang masuk di grup otomatis tergabung ke garapan terkait berdasarkan kunci kampanye/domain kanonis, bukan tebakan kata generik.
-- **Retensi rapi** — peluang tampil aktif hingga **4 bulan** (`-120 days`) dan feed berita hingga **3 bulan** (`-90 days`); scheduler membersihkan data kedaluwarsa & duplikat secara otomatis.
-
-### 3. Garapan Harian, Ekosistem, Berita & TGE
-- **Tambah garapan via link** — tempel URL Galxe/Zealy/Layer3/situs proyek; platform, kategori, dan kecocokan dengan arsip grup langsung terdeteksi.
-- **Kategori akurat & ekosistem bertingkat** — garapan otomatis masuk jenisnya (`Testnet`, `Mainnet`, `Quest`, `Waitlist`, `NFT`, dll.). Garapan `mainnet`/`testnet` bisa memiliki anak **ekosistem** dengan checklist & streak sendiri.
-- **Kalender Streak Harian (`StreakCalendar`)** — grid tanggal kalender asli, indikator intensitas, pita streak menyambung, navigasi bulan, dan ringkasan harian per proyek.
-- **Checklist Galxe-style + aksi cepat** — misi sekali jalan (`1×`) tidak pernah reset; misi harian reset tiap hari; tersedia tombol **Ceklis semua / Batal semua** dan ikon hapus cepat.
-- **Radar TGE & Berita per-proyek** — memantau TGE/listing proyek yang sedang digarap, berita terkelompok per proyek dari channel resmi/RSS/grup sumber, dan peringatan H-7.
-- **Auto-check on-chain (tiap 30 menit)** — mendukung EVM lewat **Etherscan V2** (satu key multichain) dan **Solana** lewat public RPC (tanpa API key).
-
-### 4. UI/UX Dual-Theme Halus (60/120fps)
-- **Dua tema dengan karakter warna berbeda tapi tetap selaras:**
-  - **Malam:** Obsidian `#07080c` × Ember Coral `#ff5a36` × Gold `#f5b02e` × Aurora Mint `#10d9a0`.
-  - **Siang:** Pearl Sky `#edf2fa` × Electric Cobalt `#2563eb` × Solar Amber `#e69100` × Lagoon Emerald `#0ca678`.
-- **Optimasi performa GPU** — border glow kartu memakai CSS custom properties yang di-throttle `rAF` (tanpa re-render React berlebih), animasi `FocusBeam` SVG kontinu, `BrandLogo` ringan tanpa `feGaussianBlur` animasi, dan polling otomatis jeda saat tab tidak aktif.
-- **Siap desktop & mobile (PWA)** — floating sidebar rail di desktop, bottom nav di HP, Command Palette (`Ctrl+K`), dan ikon PWA yang tajam.
+- **Satu binary Rust** untuk HTTP server, REST API, bot Telegram, sinkronisasi grup, dan cron internal.
+- **Web UI + API** memakai `hyper` + `tokio`; aset UI statis dilayani dari `STATIC_DIR` dengan fallback halaman embedded di `src/html.rs`.
+- **Login multi-user via bot Telegram**: browser minta kode, user klik `/start login_<kode>` di bot pusat, browser poll sampai terverifikasi. Nonce sekali pakai dan kedaluwarsa 10 menit.
+- **News 3 grup terkunci**: hanya `@airdropfind`, `@airdropasc`, dan `@bangpateng_airdrop` yang diambil. Pesan di luar tiga grup dibersihkan dari DB.
+- **Sync Telegram pure Rust** memakai `grammers` (MTProto) dengan lock single-flight, retry `FLOOD_WAIT` terbatas, retensi 365 hari, dan ekstraksi berita deterministik.
+- **Tracking garapan**: project, ekosistem/sub-project, task harian/mingguan/once, streak, checklist, dan progres.
+- **Radar peluang & TGE**: daftar peluang airdrop, tier, aksi adopsi/lewati, dan jadwal TGE.
+- **Wallet**: simpan wallet EVM/Solana dengan validasi alamat; status Etherscan mengikuti ketersediaan `ETHERSCAN_API_KEY`.
+- **Bot Telegram pusat**: webhook satu endpoint, command `/start`, `/garapan`, `/berita`, `/peluang`, `/tge`, `/web`, `/stats`, `/help`, tombol inline, dan reply keyboard.
+- **Cron internal**:
+  - retention + dedupe cleanup 15 detik setelah boot, lalu tiap 1 jam;
+  - backup SQLite harian jam 04:30 WIB, simpan 7 backup terakhir;
+  - sync 3 grup tiap 5 menit setelah session `grammers` tersedia;
+  - pengingat task harian jam 20:00 WIB.
+- **Mode maintenance**: env `MAINTENANCE_MODE=1` atau file `data/.maintenance`; `/api/health` dan webhook bot pusat tetap bisa diakses.
+- **Hardening dasar**: cookie `HttpOnly` + `SameSite=Lax` (+ `Secure`/HSTS saat `COOKIE_SECURE=1`), rate limit per bucket, body limit, security headers, proteksi path traversal, perbandingan token constant-time, dan tanpa fallback secret hardcoded.
 
 ---
 
-## Arsitektur Sistem
+## Arsitektur
 
-```mermaid
-flowchart LR
-    TG3["Grup Sumber Telegram\n(Terkunci)"] -->|MTProto Reader| ARCH["Arsip SQLite\n(tg_messages)"]
-    ARCH --> PIPE["Pipeline Otomatis\nDedupe · Filter · Tier S/A/B/C"]
-    PIPE --> OPP["Peluang Publik\n(Retensi 4 Bulan)"]
-    PIPE --> SYNC["Task & News Sync\n(Strict Domain / Campaign Key)"]
-
-    USER["Pengguna (Browser / PWA)"] -->|Https / Session Cookie| APP["AirdropTracker\nNext.js 16 + SQLite WAL"]
-    APP --> WS["Workspace Privat\n(workspace_id terisolasi)"]
-    WS --> BOT["Bot Telegram Pribadi\n(@BotFather · AES-256-GCM)"]
-    SYNC --> WS
-    OPP -->|"Garap / Skip\n(per workspace)"| WS
-    CHAIN["Etherscan V2 & Solana RPC"] -->|"Auto-check 30m"| WS
-```
-
----
-
-## Isolasi Data & Keamanan Multi-User
-
-Setiap pengguna memiliki ruang data yang benar-benar terpisah di database:
-
-| Komponen | Cakupan | Perlindungan |
-| :--- | :--- | :--- |
-| **Garapan, Task & Streak** | Privat per `workspace_id` | Seluruh endpoint membaca & memutasi hanya dengan filter `workspace_id` dari cookie sesi. |
-| **Berita, TGE & Wallet Pantauan** | Privat per `workspace_id` | Guest menerima daftar kosong; user lain tidak bisa mengakses atau menghapus milik orang lain. |
-| **Status Peluang (Garap/Skip)** | Privat di `workspace_opps` | Keputusan Garap/Skip seorang user tidak menyembunyikan peluang atau membocorkan `adopted_name` ke user lain. |
-| **Token Bot Telegram User** | Terenkripsi di DB | Dienkripsi dengan **AES-256-GCM**; tidak pernah dikembalikan ke client. |
-| **Sesi Login Web** | Per perangkat (`sessions`) | Cookie `HttpOnly`, `SameSite=Lax`, `Secure` (HTTPS), disimpan sebagai hash **SHA-256** (TTL 30 hari). |
-| **Magic Link & Kode Pairing** | Sekali pakai (5 menit) | Magic link tidak pernah dibocorkan ke respons HTTP bila pengiriman Telegram gagal; kode `/pair` wajib aktif & belum kedaluwarsa. |
-| **Webhook Bot Telegram** | Per workspace | Diverifikasi secret acak menggunakan `crypto.timingSafeEqual`; `/start` tidak menimpa `chat_id` yang sudah ter-pair. |
-| **Guard Host & Route Sensitif** | Level server | Pengecekan host lokal nonaktif di `production` (anti header spoofing); route admin/maintenance/userbot mengembalikan `404` untuk non-admin; cron mendukung `Bearer $CRON_TOKEN`. |
-
----
-
-## Cara Pakai untuk Pengguna Baru
-
-Tanpa akun Google dan tanpa koneksi wallet — cukup buat 1 bot gratis di Telegram:
-
-1. Buka aplikasi **[airdrop-tracker-id.vercel.app](https://airdrop-tracker-id.vercel.app)** lalu klik **Masuk dengan Bot**.
-2. Klik tombol **Buka `@BotFather` di Telegram ↗**, kirim `/newbot`, lalu ikuti instruksi penamaan bot (harus berakhiran `bot`).
-3. Salin **HTTP API Token** yang dikirim `@BotFather` (format `123456789:AAH...`).
-4. Tempel token di aplikasi lalu klik **Hubungkan Bot**.
-5. Untuk bot baru, klik **Buka Bot & Klik START** di Telegram — setelah itu progres lo langsung tersimpan & tersinkronisasi otomatis ke bot tersebut!
-
-**Buka di perangkat lain (HP ↔ Laptop):**
-- Gunakan tab **Lintas Perangkat** untuk meminta **Magic Link** (otomatis dikirim ke bot lo) atau membuat **kode pairing 6 digit** (`/pair 123456`).
-- Ketik `/logoutall` di bot kapan saja untuk memutus semua sesi aktif.
-
----
-
-## Environment Variables (`.env.local`)
-
-Salin `.env.example` ke `.env.local` dan sesuaikan nilainya. **Jangan pernah commit `.env.local`, database, atau file session ke Git.**
-
-| Variable | Wajib | Keterangan |
-| :--- | :--- | :--- |
-| `LLM_ENABLED` | tidak | `0` = matiin seluruh panggilan LLM (0 token); radar, dedupe, checklist manual & berita tetap jalan penuh. |
-| `LLM_BASE_URL` | jika LLM nyala | Endpoint OpenAI-compatible yang bisa dijangkau dari server. |
-| `LLM_API_KEY` | jika LLM nyala | API key endpoint LLM. |
-| `LLM_MODEL` | jika LLM nyala | Nama model (opsional). |
-| `LLM_DAILY_BUDGET` | tidak | Batas panggilan LLM per hari. |
-| `TELEGRAM_BOT_TOKEN` | untuk notif global | Token bot utama dari `@BotFather` (opsional untuk mode publik multi-user). |
-| `TELEGRAM_CHAT_ID` | untuk notif global | Chat ID pemilik server. |
-| `TG_API_ID` / `TG_API_HASH` | untuk reader grup | Kredensial MTProto dari [my.telegram.org](https://my.telegram.org) untuk membaca grup sumber. |
-| `ETHERSCAN_API_KEY` | untuk auto-check EVM | API key gratis dari Etherscan V2 (satu key untuk banyak chain EVM). |
-| `SOLANA_RPC_URL` | tidak | Default memakai public mainnet RPC. |
-| `APP_PIN` | opsional | Kosongkan untuk mode publik workspace Bot Telegram; isi bila ingin mengunci server pribadi dengan PIN. |
-| `CRON_TOKEN` | tidak | Bearer token untuk pemanggilan `/api/cron/*` dari crontab eksternal. |
-| `PORT` / `TZ` | tidak | Default port `3111` (via PM2), timezone `Asia/Jakarta`. |
-| `NEWS_FEEDS` | tidak | Daftar URL RSS tambahan (pisah koma). |
-
----
-
-## Instalasi & Deploy VPS
-
-### Jalankan Lokal
-```bash
-git clone https://github.com/oxbfnohom/airdrop-tracker.git
-cd airdrop-tracker
-npm install
-cp .env.example .env.local
-npm run build
-npm run start
-```
-Buka `http://localhost:3000`. Untuk pengembangan dengan reload otomatis gunakan `npm run dev`.
-
-### Deploy Produksi di VPS (Ubuntu, Node 20+, PM2)
-```bash
-git clone https://github.com/oxbfnohom/airdrop-tracker.git
-cd airdrop-tracker
-npm ci
-cp .env.example .env.local && chmod 600 .env.local
-nano .env.local
-npm run build
-
-# Jalankan persisten via PM2 (port 3111)
-pm2 start ecosystem.config.js
-pm2 save
-pm2 startup
-```
-
-Cek kesehatan service:
-```bash
-curl http://localhost:3111/api/health
-```
-Pastikan respons mengembalikan `"ok": true` dan `"poll_stale": false`.
-
-**Backup otomatis:** database SQLite tersimpan di `data/airdrop.db` dan dibackup otomatis setiap hari pukul `04:30` ke `data/backups/` (menyimpan 7 hari terakhir).
-
----
-
-## Catatan Jujur & Batasan
-
-- **Task sosial (Galxe/Zealy/Layer3)** tidak bisa diverifikasi otomatis karena platform tidak menyediakan API publik — tetap berupa checklist manual. Yang otomatis adalah aktivitas **on-chain** (EVM via Etherscan V2 & Solana via RPC).
-- **Mode tanpa LLM (`LLM_ENABLED=0`)** adalah mode resmi yang didukung penuh: hemat 0 token, dedupe/tiering/radar peluang/TGE/berita berbasis aturan & arsip grup tetap berjalan.
-- **Jangan jalankan dua server dengan token bot yang sama secara bersamaan** agar tidak terjadi konflik polling (`getUpdates`). Set `DISABLE_TELEGRAM=1` di lingkungan dev lokal bila server produksi sudah aktif.
-- **Keamanan data:** selalu simpan `.env.local` dengan izin `600`, dan jangan pernah mengunggah folder `data/`, `backups/`, atau file `*.db*` / `*.session*` ke repositori publik.
-
----
-
-## Troubleshooting
-
-- **Peluang/berita belum ter-update:** cek `/api/health` (`poll_stale`, `tg_userbot_session_ok`). Jika sesi MTProto kedaluwarsa karena login ulang di perangkat lain, sambungkan ulang dari panel admin.
-- **Notifikasi bot tidak masuk ke pengguna:** pastikan pengguna sudah klik **START** di bot miliknya sendiri dan belum memblokir bot tersebut.
-- **Auto-check EVM gagal:** pastikan memakai API key **Etherscan V2** (key single-chain lama tidak didukung) dan wallet sudah didaftarkan di workspace pengguna.
-- **Perubahan UI belum muncul di browser:** tekan **`Ctrl + Shift + R`** (`Ctrl + F5`) untuk memuat ulang aset terbaru tanpa cache lama.
-
----
-
-## Lisensi & Dukungan
-
-Dirilis di bawah lisensi **[MIT](./LICENSE)**.
-
-<div align="center">
-
-Kalau AirdropTracker membantu garapan harian lo, dukungan seikhlasnya sangat berarti buat biaya server & pengembangan 🙏
-
-**EVM** (`ETH · BSC · Base · Arbitrum · Polygon`)
 ```text
-0x7fC9557570DB851A1463EeAB078AC6D137B3A075
+                    ┌──────────────────────────────┐
+                    │   Browser / Web UI statis    │
+                    └──────────────┬───────────────┘
+                                   │ HTTP
+┌──────────────────┐               ▼
+│ Telegram Bot API │──webhook──► hyper + tokio (src/main.rs)
+│ @airdroptracker  │               │
+└──────────────────┘               ├──► engine.rs  : REST API, auth, project/task/news/opps/TGE/wallet
+                                   ├──► bot.rs     : command, callback, notifikasi bot pusat
+┌──────────────────┐  MTProto      ├──► cron.rs    : cleanup, backup, reminder, sync
+│ 3 grup Telegram  │◄─────────────►│
+└──────────────────┘  tg_scraper.rs│
+                                   ▼
+                           SQLite (rusqlite)
+                           AIRDROP_DB (WAL, read pool)
 ```
 
-</div>
+- **`main.rs`** — bootstrap, config, HTTP server, routing statis, security headers, health check, graceful shutdown.
+- **`engine.rs`** — seluruh dispatch `/api/*`: auth, news, opportunities, projects, tasks, TGE, wallets, onchain status, endpoint maintenance/cron.
+- **`bot.rs`** — webhook bot pusat, verifikasi secret, parsing command, callback inline, pengiriman pesan.
+- **`tg_scraper.rs`** — login CLI `grammers`, session storage, sync tiga grup, ekstraksi berita, lock file.
+- **`cron.rs`** — background task: cleanup, backup harian, daily reminder, sync Telegram.
+- **`db.rs`** — pool SQLite read/write, pragma WAL/busy timeout, backup API.
+- **`security.rs`** — konfigurasi env, cookie, rate limiter, constant-time compare, header keamanan.
+- **`html.rs`** — halaman landing/login/app fallback yang ditanam di binary.
+
+---
+
+## Struktur Repository
+
+```text
+.
+├── Cargo.toml
+├── Cargo.lock
+├── LICENSE
+├── README.md
+├── README.en.md
+├── .env.example
+├── .gitignore
+├── src
+│   ├── main.rs
+│   ├── engine.rs
+│   ├── bot.rs
+│   ├── tg_scraper.rs
+│   ├── cron.rs
+│   ├── db.rs
+│   ├── security.rs
+│   └── html.rs
+└── static
+    ├── index.html
+    ├── login.html
+    ├── app.html
+    ├── project.html
+    ├── maintenance.html
+    ├── groups/
+    └── _next/
+```
+
+`static/` berisi build UI web siap saji (HTML, CSS, JS, font, ikon, avatar grup). Folder ini **bukan** source TypeScript; source aplikasi yang dirawat di repo ini hanya Rust di `src/`.
+
+---
+
+## Kebutuhan Build
+
+- Rust stable, edition 2021 (dites dengan `rustc 1.100.1` / `cargo 1.100.1`).
+- Linux: compiler C untuk dependency native (`build-essential` atau `gcc`).
+- `git` untuk clone.
+- Opsional untuk cross-compile dari Windows/Linux ke Linux: `cargo-zigbuild` + Zig.
+
+Dependency utama ada di `Cargo.toml`: `tokio`, `hyper`, `hyper-util`, `http`, `rusqlite` (SQLite bundled), `serde`, `serde_json`, `regex`, `sha2`, `getrandom`, `chrono`, `reqwest`, `grammers-client`, `grammers-session`, `grammers-tl-types`.
+
+---
+
+## Quick Start
+
+```bash
+git clone https://github.com/oxbfnohom/airdrop-tracker.git
+cd airdrop-tracker
+
+cp .env.example .env.local
+# edit .env.local sesuai kebutuhan (minimal APP_URL dan Telegram untuk fitur bot)
+
+cargo build --release
+./target/release/airdrop-tracker-rust
+```
+
+Buka `http://127.0.0.1:3111`. Untuk development cepat bisa juga `cargo run --release`.
+
+Build tanpa `.env.local` tetap bisa start, tetapi `STATIC_DIR=static` harus diset lewat environment supaya UI penuh dilayani, dan fitur Telegram tidak aktif tanpa kredensial.
+
+Cross-compile ke Linux dari mesin lain:
+
+```bash
+cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.39
+```
+
+---
+
+## Konfigurasi Environment
+
+Server membaca environment proses, lalu fallback ke `.env.local` di working directory. Jangan commit `.env.local`.
+
+| Variabel | Default / contoh | Keterangan |
+|---|---|---|
+| `HOST` | `127.0.0.1` | Alamat bind. Gunakan `0.0.0.0` hanya di belakang firewall/reverse proxy. |
+| `PORT` | `3111` | Port HTTP server. |
+| `TZ` | `Asia/Jakarta` | Zona waktu proses/cron; logika WIB juga dihitung eksplisit. |
+| `AIRDROP_DB` | `data/airdrop.db` | Path SQLite. |
+| `STATIC_DIR` | `static` (contoh repo) | Folder UI statis. Default internal kode: `ui-build/out`. |
+| `COOKIE_SECURE` | `0` lokal, `1` produksi | `1` menambahkan atribut `Secure` dan HSTS. Fallback `NODE_ENV=production` juga dianggap aktif. |
+| `MAINTENANCE_MODE` | `0` | `1`/`true`/`yes` mengaktifkan halaman maintenance. |
+| `APP_URL` | `https://airdrop-tracker-id.vercel.app` | Base URL untuk link login/magic dan tombol bot. |
+| `APP_PIN` | kosong | Jika diisi, mengaktifkan login PIN legacy `/api/login`. |
+| `ADMIN_WORKSPACE_ID` | `1` | Workspace admin utama. |
+| `CENTRAL_BOT_TOKEN` | kosong | Token bot pusat; alias: `TELEGRAM_BOT_TOKEN`. |
+| `CENTRAL_BOT_USERNAME` | `airdroptrackeridbot` | Username bot tanpa `@`. |
+| `CENTRAL_WEBHOOK_SECRET` | kosong | Secret di path webhook; alias: `CENTRAL_BOT_WEBHOOK_SECRET`. Jika kosong webhook ditolak (fail-closed). |
+| `TELEGRAM_CHAT_ID` | kosong | Chat admin opsional untuk fallback notifikasi. |
+| `TG_API_ID` / `TG_API_HASH` | kosong | Kredensial API Telegram untuk userbot `grammers`. |
+| `TG_SESSION_PATH` | `data/tg-grammers.session` | Lokasi file session; default mengikuti folder `AIRDROP_DB`. |
+| `DISABLE_TELEGRAM` | `0` | `1` mematikan pengiriman bot dan sync Telegram. |
+| `ETHERSCAN_API_KEY` | kosong | Menandai status Etherscan tersedia; jangan pakai key publik. |
+| `CRON_TOKEN` | kosong | Bearer token untuk `/api/cron/news` dan `/api/cron/onchain` dari cron eksternal. |
+
+> Engine Rust saat ini tidak memanggil LLM. Klasifikasi peluang dan ringkasan berita berjalan deterministik/heuristik. Variabel `LLM_*` dari versi TypeScript lama tidak dibaca oleh binary Rust.
+
+---
+
+## CLI
+
+```text
+airdrop-tracker-rust [options]
+
+  (tanpa argumen)   Jalankan HTTP server, webhook bot, dan cron background
+  --tg-login        Login OTP Telegram interaktif sekali saja (grammers)
+  --tg-sync         Sync tiga grup sekali lalu keluar
+  --limit <n>       Jumlah pesan per grup untuk --tg-sync (default 40, max 500)
+  --dry-run         Scan saja tanpa menulis DB (gabung dengan --tg-sync)
+  --help, -h        Tampilkan bantuan
+```
+
+Contoh:
+
+```bash
+# Login userbot sekali, simpan session ke data/tg-grammers.session
+./target/release/airdrop-tracker-rust --tg-login
+
+# Tes sync tanpa menulis database
+./target/release/airdrop-tracker-rust --tg-sync --limit 40 --dry-run
+
+# Sync manual
+./target/release/airdrop-tracker-rust --tg-sync --limit 40
+```
+
+Sync manual dan sync otomatis memakai lock single-flight serta lockfile `data/.tg-archive.lock`, jadi tidak akan jalan dobel. `FLOOD_WAIT` di atas 60 detik akan menghentikan sync dengan aman.
+
+---
+
+## Setup Telegram
+
+### 1. Bot pusat (wajib untuk login web dan notifikasi)
+
+1. Buat bot di [@BotFather](https://t.me/BotFather), salin token ke `CENTRAL_BOT_TOKEN`.
+2. Set `CENTRAL_BOT_USERNAME` dan `APP_URL`.
+3. Buat secret acak panjang untuk `CENTRAL_WEBHOOK_SECRET`.
+4. Setelah server punya URL HTTPS publik, daftarkan webhook:
+
+```bash
+curl -sS "https://api.telegram.org/bot<TOKEN>/setWebhook" \
+  -d "url=https://domain-anda/api/tg/central/<SECRET>"
+```
+
+Endpoint `POST /api/tg/central/<secret>` selalu terbuka meskipun maintenance mode aktif, tetapi tetap memverifikasi secret dan rate limit. Jangan bagikan token atau secret ke publik.
+
+### 2. Userbot sync tiga grup (opsional)
+
+1. Isi `TG_API_ID` dan `TG_API_HASH` dari [my.telegram.org](https://my.telegram.org).
+2. Jalankan `./target/release/airdrop-tracker-rust --tg-login`, ikuti OTP.
+3. Session tersimpan di `TG_SESSION_PATH` (default `data/tg-grammers.session`) dan tidak boleh di-commit.
+4. Selama session valid, cron akan sync tiap 5 menit; atau jalankan `--tg-sync` manual.
+
+Hanya tiga grup ini yang diproses: `airdropfind`, `airdropasc`, `bangpateng_airdrop`. Pesan grup lain tidak pernah dimasukkan ke database.
+
+---
+
+## Deploy Produksi
+
+Contoh unit systemd generik:
+
+```ini
+[Unit]
+Description=AirdropTracker Rust Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=airdrop
+WorkingDirectory=/opt/airdrop-tracker
+EnvironmentFile=/opt/airdrop-tracker/.env.local
+Environment=HOST=127.0.0.1
+Environment=PORT=3111
+Environment=AIRDROP_DB=/opt/airdrop-tracker/data/airdrop.db
+Environment=STATIC_DIR=/opt/airdrop-tracker/static
+Environment=COOKIE_SECURE=1
+Environment=MAINTENANCE_MODE=0
+Environment=TZ=Asia/Jakarta
+ExecStart=/opt/airdrop-tracker/airdrop-tracker-rust
+Restart=always
+RestartSec=3
+MemoryMax=250M
+NoNewPrivileges=true
+PrivateTmp=true
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Install dan jalankan:
+
+```bash
+sudo cp target/release/airdrop-tracker-rust /opt/airdrop-tracker/airdrop-tracker-rust
+sudo chown -R airdrop:airdrop /opt/airdrop-tracker
+sudo systemctl daemon-reload
+sudo systemctl enable --now airdrop-tracker-rust
+sudo journalctl -u airdrop-tracker-rust -f
+```
+
+Checklist produksi:
+
+- Pasang reverse proxy HTTPS (Nginx/Caddy) di depan Rust server atau batasi port dengan firewall.
+- Set `COOKIE_SECURE=1` dan `APP_URL` ke domain HTTPS publik.
+- Pastikan folder `data/` bisa ditulis user service, tapi tidak bisa diakses publik.
+- Jangan expose file `.env.local`, database, session, atau backup.
+- Pantau `GET /api/health` (`{"ok":true,"engine":"rust",...}`).
+
+---
+
+## API & Keamanan
+
+Ringkasan area endpoint:
+
+| Area | Endpoint |
+|---|---|
+| Health | `GET /api/health` |
+| Auth | `GET /api/auth/me`, `POST /api/auth/tg/start`, `POST /api/auth/tg/poll`, `POST /api/auth/logout`, `POST /api/auth/logout-all`, `GET/POST /api/auth/magic`, `GET/POST/PUT /api/auth/pair`, `POST /api/login` (jika `APP_PIN` diset) |
+| Feed | `GET /api/news`, `GET /api/opportunities`, `POST/DELETE /api/opportunities/:id` |
+| Garapan | `GET/POST /api/projects`, `GET/PATCH/DELETE /api/projects/:id`, `GET /api/projects/:id/view`, `POST /api/projects/:id/rescan`, `POST /api/projects/:id/channel`, `POST /api/projects/:id/tasks`, `POST /api/projects/:id/tasks/toggle-all`, `POST /api/tasks/:id/toggle`, `PATCH/DELETE /api/tasks/:id` |
+| TGE & Wallet | `GET/POST/PATCH/DELETE /api/tge`, `DELETE /api/tge/:id`, `GET/POST /api/wallets`, `DELETE /api/wallets/:id`, `GET /api/onchain/status` |
+| Bot & Cron | `POST /api/tg/central/:secret`, `POST /api/telegram/test`, `GET /api/tg-user/chats`, `POST /api/cron/news`, `POST /api/cron/onchain` |
+| Maintenance | `POST /api/scan-archive`, `GET /api/maintenance/llmusage`, `POST /api/maintenance/relink`, `POST /api/maintenance/retier`, `POST /api/maintenance/sync`, `POST /api/maintenance/verifyclaims` |
+
+Catatan keamanan:
+
+- Endpoint user butuh session cookie yang valid; endpoint admin/cron butuh session admin atau token yang sesuai.
+- Rate limit bucket: auth 20 req/menit/IP, feed 90 req/menit/IP, webhook 120 req/menit/IP.
+- Body request dibatasi; path traversal ditolak; response memakai `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, dan `Referrer-Policy`, ditambah `Permissions-Policy` pada halaman HTML.
+- Secret tidak boleh masuk repo. `.env.local`, `data/`, `backups/`, file session, database, key, dan certificate sudah di-ignore oleh `.gitignore`.
+
+---
+
+## Backup & Maintenance
+
+- **Backup otomatis**: setiap hari 04:30 WIB ke `<folder AIRDROP_DB>/backups/airdrop-YYYY-MM-DD.db`, menyimpan 7 file terakhir.
+- **Mode maintenance**: set `MAINTENANCE_MODE=1` lalu restart, atau buat file `data/.maintenance`. Halaman `/maintenance` tetap dilayani; API publik mengembalikan `503` dengan `Retry-After`; `/api/health` dan webhook bot pusat tetap terbuka.
+- **Matikan Telegram saat maintenance/debug**: `DISABLE_TELEGRAM=1`.
+- **Cleanup otomatis**: membersihkan pesan/berita/peluang di luar tiga grup sumber dan data yang melewati retensi.
+
+---
+
+## Catatan & Batasan
+
+- Repo ini adalah backend + static UI Rust. Source frontend TypeScript/Next.js lama sudah tidak ada di tree `main`; UI yang dipakai adalah aset statis di `static/`.
+- Session Telegram memakai format `grammers`; file session lama dari userbot TypeScript tidak kompatibel langsung. Login ulang dengan `--tg-login`.
+- Engine Rust belum melakukan panggilan LLM; klasifikasi peluang memakai aturan deterministik/heuristik.
+- Binary production sebaiknya di-build di environment yang sama dengan target (Linux x86_64) dan dijalankan sebagai service dengan batas memori.
+- Jangan pernah membagikan `.env.local`, token bot, API hash, file session, atau isi database.
+
+---
+
+## Lisensi
+
+MIT — lihat [LICENSE](./LICENSE).

@@ -1,0 +1,27 @@
+1:"$Sreact.fragment"
+2:I[4485,["973","static/chunks/973-1c4f045576f37e97.js","972","static/chunks/972-ca22579e7bfb4e3a.js","907","static/chunks/907-a2add3c006145f67.js","329","static/chunks/329-1ad47ebfe6210f0f.js","190","static/chunks/190-7e47bc5c8e958861.js","828","static/chunks/828-1eeba1a5133711f4.js","715","static/chunks/715-a987d2192d71c683.js","210","static/chunks/210-5056095324b2eb5a.js","466","static/chunks/app/app/page-cb21845463c5c6af.js"],"default"]
+3:I[3356,[],"OutletBoundary"]
+4:"$Sreact.suspense"
+8:I[3356,[],"ViewportBoundary"]
+9:I[3356,[],"MetadataBoundary"]
+a:I[5021,[],"IconMark"]
+c:I[6665,[],""]
+d:I[2381,[],""]
+10:I[4329,["973","static/chunks/973-1c4f045576f37e97.js","329","static/chunks/329-1ad47ebfe6210f0f.js","177","static/chunks/app/layout-0b95026edf556eca.js"],"ThemeProvider"]
+11:I[8432,["973","static/chunks/973-1c4f045576f37e97.js","329","static/chunks/329-1ad47ebfe6210f0f.js","177","static/chunks/app/layout-0b95026edf556eca.js"],"ToastProvider"]
+12:I[8985,["973","static/chunks/973-1c4f045576f37e97.js","329","static/chunks/329-1ad47ebfe6210f0f.js","177","static/chunks/app/layout-0b95026edf556eca.js"],"default"]
+:HL["/_next/static/css/5fafface79ddd138.css","style"]
+:HL["/_next/static/css/fbd51dcb81967533.css","style"]
+7:X
+f:X
+f:C
+0:{"buildId":"nstWRZ2ZH3U9XZHN9JtnY","data":[{"rsc":["$","$1","c",{"children":[["$","$L2",null,{}],null,["$","$L3",null,{"children":["$","$4",null,{"name":"Next.MetadataOutlet","children":"$@5"}]}]]}],"isPartial":"$@6","staleTime":"$7","varyParams":null},{"rsc":["$","$1","h",{"children":[null,["$","$L8",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1, maximum-scale=1"}],["$","meta","2",{"name":"theme-color","content":"#07080c"}]]}],["$","div",null,{"hidden":true,"children":["$","$L9",null,{"children":["$","$4",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"Airdrop Tracker"}],["$","meta","1",{"name":"description","content":"Tracking garapan airdrop harian + berita + TGE"}],["$","link","2",{"rel":"manifest","href":"/manifest.webmanifest"}],["$","meta","3",{"name":"mobile-web-app-capable","content":"yes"}],["$","meta","4",{"name":"apple-mobile-web-app-title","content":"Tracker"}],["$","meta","5",{"name":"apple-mobile-web-app-status-bar-style","content":"black-translucent"}],["$","link","6",{"rel":"shortcut icon","href":"/favicon.ico?v=2"}],["$","link","7",{"rel":"icon","href":"/favicon.ico?14f5c487a13e4a6e","type":"image/x-icon","sizes":"16x16"}],["$","link","8",{"rel":"icon","href":"/icon.svg?v=2","type":"image/svg+xml"}],["$","link","9",{"rel":"icon","href":"/icon-192.png?v=2","sizes":"192x192","type":"image/png"}],["$","link","10",{"rel":"apple-touch-icon","href":"/icon-512.png?v=2","sizes":"512x512","type":"image/png"}],["$","$La","11",{}]]}]}]}],null]}],"isPartial":"$@b","staleTime":"$7","varyParams":null},{"rsc":["$","$1","c",{"children":[null,["$","$Lc",null,{"parallelRouterKey":"children","template":["$","$Ld",null,{}]}]]}],"isPartial":"$@e","staleTime":"$7","varyParams":"$f"},{"rsc":["$","$1","c",{"children":[[["$","link","0",{"rel":"stylesheet","href":"/_next/static/css/5fafface79ddd138.css","precedence":"next"}],["$","link","1",{"rel":"stylesheet","href":"/_next/static/css/fbd51dcb81967533.css","precedence":"next"}]],["$","html",null,{"lang":"id","children":["$","body",null,{"data-theme":"dark","className":"__variable_c8e612 __variable_74c6d0 __variable_b48dc1 __variable_540afe antialiased bg-bg text-text","children":[["$","$L10",null,{"children":["$","$L11",null,{"children":["$","$Lc",null,{"parallelRouterKey":"children","template":["$","$Ld",null,{}],"notFound":[[["$","title",null,{"children":"404: This page could not be found."}],["$","div",null,{"style":{"fontFamily":"system-ui,\"Segoe UI\",Roboto,Helvetica,Arial,sans-serif,\"Apple Color Emoji\",\"Segoe UI Emoji\"","height":"100vh","textAlign":"center","display":"flex","flexDirection":"column","alignItems":"center","justifyContent":"center"},"children":["$","div",null,{"children":[["$","style",null,{"dangerouslySetInnerHTML":{"__html":"body{color:#000;background:#fff;margin:0}.next-error-h1{border-right:1px solid rgba(0,0,0,.3)}@media (prefers-color-scheme:dark){body{color:#fff;background:#000}.next-error-h1{border-right:1px solid rgba(255,255,255,.3)}}"}}],["$","h1",null,{"className":"next-error-h1","style":{"display":"inline-block","margin":"0 20px 0 0","padding":"0 23px 0 0","fontSize":24,"fontWeight":500,"verticalAlign":"top","lineHeight":"49px"},"children":404}],["$","div",null,{"style":{"display":"inline-block"},"children":["$","h2",null,{"style":{"fontSize":14,"fontWeight":400,"lineHeight":"49px","margin":0},"children":"This page could not be found."}]}]]}]}]],[]]}]}]}],["$","$L12",null,{}]]}]}]]}],"isPartial":"$@13","staleTime":"$7","varyParams":null}],"isUpgradeableISRFallback":false,"a":"$@14","rootVaryParams":null,"needsRuntimeRequest":"$@15"}
+5:null
+7:300
+15:true
+7:C
+14:0
+b:"$undefined"
+e:"$undefined"
+13:"$undefined"
+6:"$undefined"

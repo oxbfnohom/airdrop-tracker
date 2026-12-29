@@ -1,22 +1,29 @@
-node_modules/
-.next/
-out/
-data/
-backups/
+# Build output
+/target/
+
+# Runtime data, database, backups, session files
+/data/
+/backups/
+*.db
+*.db-*
+*.sqlite
+*.sqlite*
+*.session
+*.session*
+*.bak*
+*.log
+
+# Secrets and local environment
 .env
 .env.local
 .env*.local
-.env*
 !.env.example
-*.bak*
-*.session
-*.session*
-old_tg_session*
-*.db*
-*.sqlite*
 *.pem
 *.key
-*.log
-npm-debug.log*
+
+# Local UI build workspace (prebuilt assets live in /static)
+/ui-build/
+
+# OS / editor
 .DS_Store
-tsconfig.tsbuildinfo
+Thumbs.db
