@@ -13,6 +13,7 @@ const BACKUP_KEEP: usize = 7;
 static CLEANUP_RUNNING: AtomicBool = AtomicBool::new(false);
 static BACKUP_RUNNING: AtomicBool = AtomicBool::new(false);
 static DAILY_REMINDER_RUNNING: AtomicBool = AtomicBool::new(false);
+static DAILY_DIGEST_RUNNING: AtomicBool = AtomicBool::new(false);
 
 pub fn start_cron(state: Arc<AppState>) {
     // Periodic retention + dedupe cleanup (15s after boot, then every 1 hour)
@@ -56,8 +57,20 @@ pub fn start_cron(state: Arc<AppState>) {
         }
     });
 
+    // Morning digest at 07:00 WIB
+    let digest_state = Arc::clone(&state);
+    tokio::spawn(async move {
+        loop {
+            let wait = duration_until_next_wib_time(7, 0);
+            tokio::time::sleep(wait).await;
+            let st = Arc::clone(&digest_state);
+            run_daily_digest(st).await;
+            tokio::time::sleep(StdDuration::from_secs(65)).await;
+        }
+    });
+
     // Daily reminder at 20:00 WIB (4 hours before midnight reset):
-    // notifies ONLY users who still have pending `daily` tasks.
+    // notifies admin chat and central-bot workspaces that still have pending `daily` tasks.
     // At 00:00 WIB, `daily` tasks auto-reset via `today_wib()` (non-daily never reset).
     let daily_state = Arc::clone(&state);
     tokio::spawn(async move {
@@ -85,13 +98,44 @@ fn duration_until_next_wib_time(hour: u32, min: u32) -> StdDuration {
     StdDuration::from_secs(secs)
 }
 
-fn cron_progress_bar(done: usize, total: usize, size: usize) -> String {
-    if total == 0 {
-        return "▱".repeat(size);
+async fn run_daily_digest(state: Arc<AppState>) {
+    if crate::tg_scraper::telegram_disabled() || !crate::bot::central_bot_configured(&state.cfg) {
+        return;
     }
-    let ratio = (done as f64 / total as f64).clamp(0.0, 1.0);
-    let filled = ((ratio * size as f64).round() as usize).min(size);
-    format!("{}{}", "▰".repeat(filled), "▱".repeat(size - filled))
+    if DAILY_DIGEST_RUNNING
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+    if let Some(chat_id) = state
+        .cfg
+        .admin_chat_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let text = crate::engine::build_daily_digest_text(&state, state.cfg.admin_workspace_id);
+        match crate::bot::send_central_message(&state, chat_id, &text, None).await {
+            Ok(()) => {
+                record_job_ok(&state, "digest");
+                println!("[cron:daily-digest] sent=1");
+            }
+            Err(err) => eprintln!("[cron:daily-digest] error: {err}"),
+        }
+    }
+    DAILY_DIGEST_RUNNING.store(false, Ordering::SeqCst);
+}
+
+fn record_job_ok(state: &AppState, name: &str) {
+    let now = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let key = format!("job_ok:{name}");
+    let _ = state.db.with_write(|conn| {
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
+            params![key, now],
+        )
+    });
 }
 
 async fn run_daily_reset_reminders(state: Arc<AppState>) {
@@ -105,129 +149,56 @@ async fn run_daily_reset_reminders(state: Arc<AppState>) {
         return;
     }
 
-    let today_wib = (Utc::now() + Duration::hours(7))
-        .format("%Y-%m-%d")
-        .to_string();
-
-    let jobs = state.db.with_read(|conn| {
-        let mut ws_stmt = conn.prepare(
-            "SELECT DISTINCT w.id, w.bot_chat_id
-             FROM workspaces w
-             JOIN projects p ON p.workspace_id = w.id
-             JOIN tasks t ON t.project_id = p.id
-             WHERE w.bot_token_enc = 'central'
-               AND w.bot_chat_id != ''
-               AND w.bot_chat_id NOT LIKE 'local_%'
-               AND p.status = 'active'
-               AND COALESCE(t.freq, 'daily') = 'daily'",
-        )?;
-        let workspaces: Vec<(i64, String)> = ws_stmt
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?;
-
-        let mut task_stmt = conn.prepare(
-            "SELECT p.name, t.title,
-                    EXISTS(SELECT 1 FROM task_logs l WHERE l.task_id = t.id AND l.day = ?2) AS is_done
-             FROM projects p
-             JOIN tasks t ON t.project_id = p.id
-             WHERE p.workspace_id = ?1
-               AND p.status = 'active'
-               AND COALESCE(t.freq, 'daily') = 'daily'
-             ORDER BY p.created_at DESC, t.id ASC",
-        )?;
-
-        let mut out: Vec<(String, Vec<(String, String, bool)>)> = Vec::new();
-        for (ws_id, chat_id) in workspaces {
-            let tasks: Vec<(String, String, bool)> = task_stmt
-                .query_map(params![ws_id, today_wib], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, i64>(2)? > 0,
-                    ))
-                })?
-                .collect::<rusqlite::Result<_>>()?;
-            if !tasks.is_empty() {
-                out.push((chat_id, tasks));
-            }
+    let mut targets: Vec<(i64, String)> = Vec::new();
+    let mut seen_chats: HashSet<String> = HashSet::new();
+    if let Some(admin_chat) = state.cfg.admin_chat_id.as_deref().map(str::trim) {
+        if !admin_chat.is_empty() && !admin_chat.starts_with("local_") {
+            targets.push((state.cfg.admin_workspace_id, admin_chat.to_string()));
+            seen_chats.insert(admin_chat.to_string());
         }
-        Ok(out)
-    });
+    }
 
-    let Ok(jobs) = jobs else {
-        DAILY_REMINDER_RUNNING.store(false, Ordering::SeqCst);
-        return;
-    };
+    let ws_rows: Vec<(i64, String)> = state
+        .db
+        .with_read(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT DISTINCT w.id, w.bot_chat_id
+                 FROM workspaces w
+                 JOIN projects p ON p.workspace_id = w.id
+                 JOIN tasks t ON t.project_id = p.id
+                 WHERE w.bot_token_enc = 'central'
+                   AND w.bot_chat_id != ''
+                   AND w.bot_chat_id NOT LIKE 'local_%'
+                   AND p.status = 'active'
+                   AND COALESCE(t.freq, 'daily') = 'daily'",
+            )?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+                .filter_map(|r| r.ok())
+                .collect::<Vec<_>>();
+            Ok(rows)
+        })
+        .unwrap_or_default();
+    for (ws_id, chat_id) in ws_rows {
+        if seen_chats.insert(chat_id.clone()) {
+            targets.push((ws_id, chat_id));
+        }
+    }
 
     let app_url = state.cfg.app_url.trim_end_matches('/').to_string();
     let markup = serde_json::json!({
         "inline_keyboard": [
             [
-                { "text": "🌐 Buka Daily di Web", "url": format!("{app_url}/app?tab=today") }
+                { "text": "\u{1F4DD} Buka Daily di Web", "url": format!("{app_url}/app?tab=today") }
             ]
         ]
     });
 
     let mut sent = 0usize;
-    for (chat_id, tasks) in jobs {
-        let total = tasks.len();
-        let done_count = tasks.iter().filter(|(_, _, d)| *d).count();
-        let pending = total.saturating_sub(done_count);
-        if pending == 0 {
+    for (ws_id, chat_id) in targets {
+        let Some(text) = crate::engine::build_checkin_reminder_text(&state, ws_id) else {
             continue;
-        }
-        let pct = (done_count * 100) / total;
-        let bar = cron_progress_bar(done_count, total, 10);
-        let mut inner = vec![format!("<code>{bar}</code> {done_count}/{total}")];
-        let mut last_proj = String::new();
-        let mut shown = 0usize;
-        for (proj_name, title, is_done) in &tasks {
-            if shown >= 12 {
-                break;
-            }
-            let mut candidate_inner = inner.clone();
-            let mut project_changed = false;
-            if *proj_name != last_proj {
-                candidate_inner.push(String::new());
-                candidate_inner.push(format!(
-                    "📋 <b>{}</b>",
-                    crate::security::escape_html(proj_name)
-                ));
-                project_changed = true;
-            }
-            let esc_title = crate::security::escape_html(title);
-            if *is_done {
-                candidate_inner.push(format!("🟢 <s>{esc_title}</s>"));
-            } else {
-                candidate_inner.push(format!("🔴 {esc_title}"));
-            }
-            let remaining_after = total.saturating_sub(shown + 1);
-            let suffix = if remaining_after > 0 {
-                format!("\n<i>+{remaining_after} daily lain</i>")
-            } else {
-                String::new()
-            };
-            let candidate_text = format!(
-                "⏰ <b>PENGINGAT DAILY (SISA 4 JAM)</b> · {pct}%\n<blockquote>{}{}</blockquote>",
-                candidate_inner.join("\n"),
-                suffix
-            );
-            if candidate_text.chars().count() > 3800 {
-                break;
-            }
-            inner = candidate_inner;
-            if project_changed {
-                last_proj = proj_name.clone();
-            }
-            shown += 1;
-        }
-        if total > shown {
-            inner.push(format!("<i>+{} daily lain</i>", total - shown));
-        }
-        let text = format!(
-            "⏰ <b>PENGINGAT DAILY (SISA 4 JAM)</b> · {pct}%\n<blockquote>{}</blockquote>",
-            inner.join("\n")
-        );
+        };
         if crate::bot::send_central_message(&state, &chat_id, &text, Some(markup.clone()))
             .await
             .is_ok()
@@ -237,12 +208,12 @@ async fn run_daily_reset_reminders(state: Arc<AppState>) {
         tokio::time::sleep(StdDuration::from_millis(120)).await;
     }
 
+    record_job_ok(&state, "checkin");
     if sent > 0 {
         println!("[cron:daily-reminder] sent={sent}");
     }
     DAILY_REMINDER_RUNNING.store(false, Ordering::SeqCst);
 }
-
 fn normalize_alnum_space(s: &str) -> String {
     let mut out = String::new();
     let mut last_space = true;

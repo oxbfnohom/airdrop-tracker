@@ -1,7 +1,9 @@
 use crate::bot::{self, CENTRAL_TOKEN_MARKER};
 use crate::security::{self, ApiResponse};
 use crate::AppState;
-use chrono::{DateTime, Duration as ChronoDuration, NaiveDate, NaiveDateTime, SecondsFormat, Utc};
+use chrono::{
+    DateTime, Datelike, Duration as ChronoDuration, NaiveDate, NaiveDateTime, SecondsFormat, Utc,
+};
 use http::header::USER_AGENT;
 use http::HeaderMap;
 use regex::Regex;
@@ -10,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
-use std::sync::{LazyLock, RwLock};
+use std::sync::{Arc, LazyLock, RwLock};
 use std::time::{Duration, Instant};
 
 const ALLOWED_GROUPS: [&str; 3] = ["airdropfind", "airdropasc", "bangpateng_airdrop"];
@@ -2938,6 +2940,354 @@ fn build_project_views(state: &AppState, ws_id: i64, status: &str) -> Vec<Projec
         .collect()
 }
 
+fn id_date_wib() -> String {
+    let wib = wib_now();
+    let days = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"];
+    let months = [
+        "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
+    ];
+    let wd = wib.weekday().num_days_from_monday() as usize;
+    let mo = (wib.month() as usize).saturating_sub(1);
+    format!(
+        "{}, {} {}",
+        days.get(wd).copied().unwrap_or(""),
+        wib.day(),
+        months.get(mo).copied().unwrap_or("")
+    )
+}
+
+pub(crate) fn build_daily_digest_text(state: &AppState, ws_id: i64) -> String {
+    let views = build_project_views(state, ws_id, "active");
+    let mut pending = 0usize;
+    let mut has_tasks = false;
+    for p in &views {
+        if !p.tasks.is_empty() {
+            has_tasks = true;
+        }
+        pending += p.tasks.iter().filter(|t| !t.doneToday).count();
+    }
+
+    let mut blocks: Vec<String> = Vec::new();
+    let mut used = 0usize;
+    let mut truncated = false;
+    for p in &views {
+        let due: Vec<&TaskView> = p
+            .tasks
+            .iter()
+            .filter(|t| t.freq != "once" || !t.doneToday)
+            .collect();
+        if due.is_empty() {
+            continue;
+        }
+        let undone: Vec<&TaskView> = due.iter().copied().filter(|t| !t.doneToday).collect();
+        let done = due.len() - undone.len();
+        let streak = if p.streakDays > 0 {
+            format!(" · \u{1F525} {} hari", p.streakDays)
+        } else {
+            String::new()
+        };
+        let marker = if p.parent_id.is_some() {
+            "↳"
+        } else {
+            "\u{1F4CC}"
+        };
+        let mut block = vec![
+            format!("{marker} <b>{}</b>", security::escape_html(&p.name)),
+            format!(
+                "<blockquote><code>{}</code> {}/{}{streak}",
+                format_tg_progress_bar(done, due.len(), 10),
+                done,
+                due.len()
+            ),
+        ];
+        for t in undone.iter().take(8) {
+            let suffix = if t.freq == "weekly" {
+                " (mingguan)"
+            } else {
+                ""
+            };
+            block.push(format!(
+                "\u{1F534} {}{suffix}",
+                security::escape_html(&t.title)
+            ));
+        }
+        if undone.len() > 8 {
+            block.push(format!("<i>+{} task lain</i>", undone.len() - 8));
+        }
+        block.push("</blockquote>".to_string());
+        let block_text = block.join("\n");
+        let cost = block_text.chars().count() + 2;
+        if used + cost > 3400 {
+            truncated = true;
+            break;
+        }
+        used += cost;
+        blocks.push(block_text);
+    }
+
+    let mut lines = vec![
+        "\u{2600}\u{FE0F} <b>GARAPAN HARI INI</b>".to_string(),
+        format!("\u{1F4C5} {}", id_date_wib()),
+        String::new(),
+    ];
+    if blocks.is_empty() {
+        if has_tasks && pending == 0 {
+            lines.push("Semua beres, santai bos \u{1F60E}".to_string());
+        } else {
+            lines.push("Belum ada garapan aktif.".to_string());
+        }
+    } else {
+        lines.extend(blocks);
+        if pending == 0 {
+            lines.push(String::new());
+            lines.push("Semua beres, santai bos \u{1F60E}".to_string());
+        }
+    }
+    if truncated {
+        lines.push(String::new());
+        lines.push("<i>…buka web buat lihat semua garapan</i>".to_string());
+    }
+    lines.join("\n").trim().to_string()
+}
+
+pub(crate) fn build_checkin_reminder_text(state: &AppState, ws_id: i64) -> Option<String> {
+    let views = build_project_views(state, ws_id, "active");
+    let mut pending = 0usize;
+    for p in &views {
+        pending += p
+            .tasks
+            .iter()
+            .filter(|t| t.freq == "daily" && !t.doneToday)
+            .count();
+    }
+    if pending == 0 {
+        return None;
+    }
+
+    let mut sections: Vec<String> = Vec::new();
+    let mut used = 0usize;
+    let mut truncated = false;
+    for p in &views {
+        let undone: Vec<&TaskView> = p
+            .tasks
+            .iter()
+            .filter(|t| t.freq == "daily" && !t.doneToday)
+            .collect();
+        if undone.is_empty() {
+            continue;
+        }
+        let warn = if p.streakDays > 0 {
+            format!(
+                " — \u{1F525} streak {} hari nyawa-nyawa ikan!",
+                p.streakDays
+            )
+        } else {
+            String::new()
+        };
+        let mut block = vec![format!(
+            "\u{1F4CC} <b>{}</b>{warn}",
+            security::escape_html(&p.name)
+        )];
+        let mut inner: Vec<String> = undone
+            .iter()
+            .take(10)
+            .map(|t| format!("\u{1F534} {}", security::escape_html(&t.title)))
+            .collect();
+        if undone.len() > 10 {
+            inner.push(format!("<i>+{} task lain</i>", undone.len() - 10));
+        }
+        block.push(format!("<blockquote>{}</blockquote>", inner.join("\n")));
+        let block_text = block.join("\n");
+        let cost = block_text.chars().count() + 2;
+        if used + cost > 3300 {
+            truncated = true;
+            break;
+        }
+        used += cost;
+        sections.push(block_text);
+    }
+
+    let footer = if pending > 3 {
+        "Buruan gas, jangan nunda-nunda \u{1F624}"
+    } else {
+        "Dikit lagi beres, semangat \u{1F4AA}"
+    };
+    let mut out = vec![
+        "\u{1F319} <b>PENGINGAT CHECK-IN</b>".to_string(),
+        format!("\u{23F0} {} · 4 jam lagi ganti hari", id_date_wib()),
+        String::new(),
+    ];
+    out.extend(sections);
+    if truncated {
+        out.push("<i>…masih ada daily lain, buka web buat lihat semua</i>".to_string());
+    }
+    out.push(String::new());
+    out.push(footer.to_string());
+    Some(out.join("\n").trim().to_string())
+}
+
+pub(crate) fn build_progress_card_text(state: &AppState, ws_id: i64) -> Option<String> {
+    let views = build_project_views(state, ws_id, "active");
+    let mut total_due = 0usize;
+    let mut total_done = 0usize;
+    for p in &views {
+        total_due += p.tasks.len();
+        total_done += p.tasks.iter().filter(|t| t.doneToday).count();
+    }
+    if total_due == 0 {
+        return None;
+    }
+
+    let mut lines = vec![
+        "\u{1F4CA} <b>PROGRES HARI INI</b>".to_string(),
+        format!("\u{1F4C5} {}", id_date_wib()),
+        String::new(),
+    ];
+    let mut used = 0usize;
+    let mut truncated = false;
+    for p in &views {
+        if p.tasks.is_empty() {
+            continue;
+        }
+        let done = p.tasks.iter().filter(|t| t.doneToday).count();
+        let streak = if p.streakDays > 0 {
+            format!(" · \u{1F525} {} hari", p.streakDays)
+        } else {
+            String::new()
+        };
+        let mut block = vec![
+            format!("\u{1F4CC} <b>{}</b>", security::escape_html(&p.name)),
+            format!(
+                "<blockquote><code>{}</code> {}/{}{streak}",
+                format_tg_progress_bar(done, p.tasks.len(), 10),
+                done,
+                p.tasks.len()
+            ),
+        ];
+        for t in p.tasks.iter().take(12) {
+            let mark = if t.doneToday {
+                "\u{1F7E2}"
+            } else {
+                "\u{1F534}"
+            };
+            let suffix = if t.freq == "weekly" {
+                " (mingguan)"
+            } else {
+                ""
+            };
+            block.push(format!(
+                "{mark} {}{suffix}",
+                security::escape_html(&t.title)
+            ));
+        }
+        if p.tasks.len() > 12 {
+            block.push(format!("<i>…dan {} misi lainnya</i>", p.tasks.len() - 12));
+        }
+        block.push("</blockquote>".to_string());
+        let block_text = block.join("\n");
+        let cost = block_text.chars().count() + 1;
+        if used + cost > 3300 {
+            truncated = true;
+            break;
+        }
+        used += cost;
+        lines.push(block_text);
+    }
+    lines.push(String::new());
+    if total_done == total_due {
+        lines.push(
+            "\u{1F389} <b>Semua beres!</b> Sisa nunggu digest besok \u{1F60E}".to_string(),
+        );
+    } else {
+        lines.push(format!(
+            "<code>{}</code> {}/{} semua garapan",
+            format_tg_progress_bar(total_done, total_due, 10),
+            total_done,
+            total_due
+        ));
+    }
+    if truncated {
+        lines.push("<i>…buka web buat lihat semua garapan</i>".to_string());
+    }
+    Some(lines.join("\n").trim().to_string())
+}
+
+pub(crate) async fn update_progress_card(state: &AppState, ws_id: i64) {
+    if crate::tg_scraper::telegram_disabled() || !bot::central_bot_configured(&state.cfg) {
+        return;
+    }
+    let Some(text) = build_progress_card_text(state, ws_id) else {
+        return;
+    };
+    let is_admin = ws_id == state.cfg.admin_workspace_id;
+    let chat_id = if is_admin {
+        state.cfg.admin_chat_id.clone().unwrap_or_default()
+    } else {
+        state
+            .db
+            .with_read(|conn| {
+                conn.query_row(
+                    "SELECT COALESCE(bot_chat_id,'') FROM workspaces
+                     WHERE id = ?1 AND bot_token_enc = 'central'",
+                    params![ws_id],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()
+            })
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+    };
+    let cid = chat_id.trim().to_string();
+    if cid.is_empty() || cid.starts_with("local_") {
+        return;
+    }
+    let today = today_wib();
+    let key = if is_admin {
+        format!("progress_msg:{today}")
+    } else {
+        format!("ws:{ws_id}:progress_msg:{today}")
+    };
+    let stored = state
+        .db
+        .with_read(|conn| {
+            conn.query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                params![key],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+        })
+        .ok()
+        .flatten();
+    if let Some(id) = stored
+        .as_deref()
+        .and_then(|v| v.trim().parse::<i64>().ok())
+    {
+        if bot::edit_central_message(state, &cid, id, &text, None)
+            .await
+            .is_ok()
+        {
+            return;
+        }
+    }
+    if let Ok(Some(msg_id)) = bot::send_central_message_get_id(state, &cid, &text, None).await {
+        let _ = state.db.with_write(|conn| {
+            conn.execute(
+                "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
+                params![key, msg_id.to_string()],
+            )
+        });
+    }
+}
+
+fn spawn_progress_card_update(state: &Arc<AppState>, ws_id: i64) {
+    let st = Arc::clone(state);
+    tokio::spawn(async move {
+        update_progress_card(&st, ws_id).await;
+    });
+}
+
 fn get_project_view(state: &AppState, ws_id: i64, pid: i64) -> Option<ProjectView> {
     for st in ALLOWED_STATUSES {
         if let Some(v) = build_project_views(state, ws_id, st)
@@ -4570,13 +4920,15 @@ struct CreateProjectInput {
 }
 
 pub async fn dispatch_api(
-    state: &AppState,
+    state: Arc<AppState>,
     method: &str,
     path: &str,
     query: &str,
     headers: &HeaderMap,
     body: &[u8],
 ) -> Option<ApiResponse> {
+    let state_arc = Arc::clone(&state);
+    let state: &AppState = state.as_ref();
     if !path.starts_with("/api/") {
         return None;
     }
@@ -5918,6 +6270,7 @@ pub async fn dispatch_api(
                     bump_global_streak(state, auth.ws_id);
                     if affected > 0 {
                         maybe_spawn_project_notify(state, auth.ws_id, pid);
+                        spawn_progress_card_update(&state_arc, auth.ws_id);
                     }
                     ApiResponse::json(
                         200,
@@ -5990,6 +6343,7 @@ pub async fn dispatch_api(
                 Ok(Some(done)) => {
                     bump_global_streak(state, auth.ws_id);
                     maybe_spawn_task_notify(state, auth.ws_id, tid, done);
+                    spawn_progress_card_update(&state_arc, auth.ws_id);
                     ApiResponse::json(200, json!({ "taskId": tid, "doneToday": done }))
                 }
                 Ok(None) => not_found_json(),
@@ -6507,16 +6861,51 @@ pub async fn dispatch_api(
                 ));
             };
             let kind = query_param(query, "kind").unwrap_or_else(|| "plain".to_string());
-            let msg = match kind.as_str() {
-                "garapan" => "Preview /garapan dari server Rust",
-                "saran" => "Preview /peluang dari server Rust",
-                "digest" => "Preview digest harian dari server Rust",
-                "checkin" => "Preview reminder check-in dari server Rust",
-                _ => "✅ Test dari airdrop-tracker Rust, bot nyambung",
+            let admin_ws = state.cfg.admin_workspace_id;
+            let (msg, checkin_empty) = match kind.as_str() {
+                "digest" => (
+                    Some(build_daily_digest_text(state, admin_ws)),
+                    false,
+                ),
+                "checkin" => (build_checkin_reminder_text(state, admin_ws), true),
+                "garapan" => (
+                    Some(build_progress_card_text(state, admin_ws).unwrap_or_else(|| {
+                        "Belum ada garapan aktif.".to_string()
+                    })),
+                    false,
+                ),
+                "saran" => (
+                    Some("Preview /peluang dari server Rust".to_string()),
+                    false,
+                ),
+                _ => (
+                    Some("\u{2705} Test dari airdrop-tracker Rust, bot nyambung".to_string()),
+                    false,
+                ),
             };
-            let ok = bot::send_central_message(state, chat_id, msg, None)
-                .await
-                .is_ok();
+            let Some(msg) = msg else {
+                return Some(ApiResponse::json(
+                    200,
+                    json!({
+                        "kind": kind,
+                        "ok": false,
+                        "error": if checkin_empty {
+                            "Semua daily task hari ini udah beres"
+                        } else {
+                            "Tidak ada data untuk dikirim"
+                        }
+                    }),
+                ));
+            };
+            let ok = match bot::send_central_message(state, chat_id, &msg, None).await {
+                Ok(()) => true,
+                Err(_) => {
+                    return Some(ApiResponse::json(
+                        200,
+                        json!({ "kind": kind, "ok": false, "error": "Gagal kirim ke Telegram" }),
+                    ));
+                }
+            };
             ApiResponse::json(200, json!({ "kind": kind, "ok": ok }))
         }
         ("POST", ["api", "scan-archive"]) => {

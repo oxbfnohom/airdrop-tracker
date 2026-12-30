@@ -487,7 +487,14 @@ async fn handle_request(
         };
 
         let dispatch_method = if is_head { "GET" } else { orig_method.as_str() };
-        let api_resp = engine::dispatch_api(&state, dispatch_method, &raw_path, &query, &headers, &body)
+        let api_resp = engine::dispatch_api(
+            Arc::clone(&state),
+            dispatch_method,
+            &raw_path,
+            &query,
+            &headers,
+            &body,
+        )
             .await
             .unwrap_or_else(|| json_api(404, json!({ "error": "Not found" })));
         return Ok(from_api_response(api_resp, is_head, secure));

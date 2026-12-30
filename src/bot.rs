@@ -630,12 +630,32 @@ pub async fn send_central_message(
     html_text: &str,
     reply_markup: Option<Value>,
 ) -> Result<(), String> {
+    send_central_message_inner(state, chat_id, html_text, reply_markup)
+        .await
+        .map(|_| ())
+}
+
+pub async fn send_central_message_get_id(
+    state: &AppState,
+    chat_id: &str,
+    html_text: &str,
+    reply_markup: Option<Value>,
+) -> Result<Option<i64>, String> {
+    send_central_message_inner(state, chat_id, html_text, reply_markup).await
+}
+
+async fn send_central_message_inner(
+    state: &AppState,
+    chat_id: &str,
+    html_text: &str,
+    reply_markup: Option<Value>,
+) -> Result<Option<i64>, String> {
     if telegram_disabled() {
-        return Ok(());
+        return Ok(None);
     }
     let cid = chat_id.trim();
     if cid.is_empty() || cid.starts_with("local_") {
-        return Ok(());
+        return Ok(None);
     }
     let Some(token) = state
         .cfg
@@ -675,7 +695,11 @@ pub async fn send_central_message(
                 let body: Value = resp.json().await.unwrap_or(Value::Null);
                 let ok = body.get("ok").and_then(Value::as_bool).unwrap_or(false);
                 if status.is_success() && ok {
-                    return Ok(());
+                    let msg_id = body
+                        .get("result")
+                        .and_then(|r| r.get("message_id"))
+                        .and_then(Value::as_i64);
+                    return Ok(msg_id);
                 }
                 eprintln!("[central-bot] sendMessage failed: HTTP {}", status.as_u16());
                 return Err(format!("telegram sendMessage HTTP {}", status.as_u16()));
