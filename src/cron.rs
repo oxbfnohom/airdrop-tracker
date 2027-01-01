@@ -95,6 +95,25 @@ pub fn start_cron(state: Arc<AppState>) {
     });
 }
 
+fn workspace_for_chat_or(state: &AppState, chat_id: &str, fallback_ws: i64) -> i64 {
+    state
+        .db
+        .with_read(|conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT id FROM workspaces
+                     WHERE bot_chat_id = ?1 AND bot_token_enc = 'central'
+                     ORDER BY id ASC LIMIT 1",
+                    params![chat_id],
+                    |r| r.get::<_, i64>(0),
+                )
+                .ok())
+        })
+        .ok()
+        .flatten()
+        .unwrap_or(fallback_ws)
+}
+
 fn duration_until_next_wib_time(hour: u32, min: u32) -> StdDuration {
     let now_wib = (Utc::now() + Duration::hours(7)).naive_utc();
     let target_time = NaiveTime::from_hms_opt(hour, min, 0).unwrap_or(NaiveTime::MIN);
@@ -126,7 +145,9 @@ async fn run_daily_digest(state: Arc<AppState>) {
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
-        let text = crate::engine::build_daily_digest_text(&state, state.cfg.admin_workspace_id);
+        // Always build from the workspace actually bound to this chat, not a stale admin workspace.
+        let ws_id = workspace_for_chat_or(&state, chat_id, state.cfg.admin_workspace_id);
+        let text = crate::engine::build_daily_digest_text(&state, ws_id);
         match crate::bot::send_central_message(&state, chat_id, &text, None).await {
             Ok(()) => {
                 record_job_ok(&state, "digest");
@@ -164,7 +185,8 @@ async fn run_daily_reset_reminders(state: Arc<AppState>) {
     let mut seen_chats: HashSet<String> = HashSet::new();
     if let Some(admin_chat) = state.cfg.admin_chat_id.as_deref().map(str::trim) {
         if !admin_chat.is_empty() && !admin_chat.starts_with("local_") {
-            targets.push((state.cfg.admin_workspace_id, admin_chat.to_string()));
+            let ws_id = workspace_for_chat_or(&state, admin_chat, state.cfg.admin_workspace_id);
+            targets.push((ws_id, admin_chat.to_string()));
             seen_chats.insert(admin_chat.to_string());
         }
     }
@@ -181,7 +203,8 @@ async fn run_daily_reset_reminders(state: Arc<AppState>) {
                    AND w.bot_chat_id != ''
                    AND w.bot_chat_id NOT LIKE 'local_%'
                    AND p.status = 'active'
-                   AND COALESCE(t.freq, 'daily') = 'daily'",
+                   AND COALESCE(t.freq, 'daily') = 'daily'
+                 ORDER BY w.id ASC",
             )?;
             let rows = stmt
                 .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?

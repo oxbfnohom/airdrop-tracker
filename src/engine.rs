@@ -3269,30 +3269,59 @@ pub(crate) async fn update_progress_card(state: &AppState, ws_id: i64) {
         return;
     };
     let is_admin = ws_id == state.cfg.admin_workspace_id;
-    let chat_id = if is_admin {
-        state.cfg.admin_chat_id.clone().unwrap_or_default()
-    } else {
-        state
-            .db
-            .with_read(|conn| {
-                conn.query_row(
-                    "SELECT COALESCE(bot_chat_id,'') FROM workspaces
-                     WHERE id = ?1 AND bot_token_enc = 'central'",
-                    params![ws_id],
-                    |r| r.get::<_, String>(0),
-                )
-                .optional()
-            })
-            .ok()
-            .flatten()
-            .unwrap_or_default()
-    };
-    let cid = chat_id.trim().to_string();
+    let admin_chat = state
+        .cfg
+        .admin_chat_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    // Prefer the workspace's own bound chat. The env admin chat is only a fallback for the
+    // admin workspace when no workspace currently claims that chat, so one workspace's data
+    // can never be pushed into another user's chat.
+    let mut cid = state
+        .db
+        .with_read(|conn| {
+            conn.query_row(
+                "SELECT COALESCE(bot_chat_id,'') FROM workspaces
+                 WHERE id = ?1 AND bot_token_enc = 'central'",
+                params![ws_id],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+        })
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    if cid.is_empty() && is_admin {
+        if let Some(adm) = admin_chat.as_deref() {
+            let claimed = state
+                .db
+                .with_read(|conn| {
+                    Ok(conn
+                        .query_row(
+                            "SELECT id FROM workspaces
+                             WHERE bot_chat_id = ?1 AND bot_token_enc = 'central'
+                             ORDER BY id ASC LIMIT 1",
+                            params![adm],
+                            |r| r.get::<_, i64>(0),
+                        )
+                        .optional()?)
+                })
+                .ok()
+                .flatten();
+            if claimed.is_none() {
+                cid = adm.to_string();
+            }
+        }
+    }
     if cid.is_empty() || cid.starts_with("local_") {
         return;
     }
     let today = today_wib();
-    let key = if is_admin {
+    let key = if admin_chat.as_deref() == Some(cid.as_str()) {
         format!("progress_msg:{today}")
     } else {
         format!("ws:{ws_id}:progress_msg:{today}")
@@ -4968,38 +4997,7 @@ pub(crate) fn process_pending_opportunities(state: &AppState, limit: usize) -> u
         return 0;
     }
 
-    let active_projects: Vec<(String, String)> = state
-        .db
-        .with_read(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT COALESCE(name,''), COALESCE(url,'') FROM projects WHERE status = 'active'",
-            )?;
-            let rs = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
-            Ok(rs.filter_map(|r| r.ok()).collect::<Vec<_>>())
-        })
-        .unwrap_or_default();
-    let hints: Vec<StrictHints> = active_projects
-        .iter()
-        .map(|(n, u)| build_strict_hints(n, u))
-        .collect();
-
-    // Any project (active, archived, done) should never come back as a "new" Peluang entry.
-    let all_projects: Vec<(String, String)> = state
-        .db
-        .with_read(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT COALESCE(name,''), COALESCE(url,'') FROM projects",
-            )?;
-            let rs = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
-            Ok(rs.filter_map(|r| r.ok()).collect::<Vec<_>>())
-        })
-        .unwrap_or_default();
-    let project_idents: Vec<OppMatchIdent> = all_projects
-        .iter()
-        .filter(|(n, u)| !n.trim().is_empty() || !u.trim().is_empty())
-        .map(|(n, u)| build_opp_match_ident(n, u))
-        .collect();
-
+    // Peluang catalog is global; "already in Garapan" is checked per workspace when serving the list.
     let existing: Vec<(String, String, String)> = state
         .db
         .with_read(|conn| {
@@ -5042,10 +5040,6 @@ pub(crate) fn process_pending_opportunities(state: &AppState, limit: usize) -> u
             if seen_links.contains(&m.link) {
                 continue;
             }
-            let lower_text = text.to_ascii_lowercase();
-            if hints.iter().any(|h| strict_matches(&lower_text, h)) {
-                continue;
-            }
             if !re_is_match(&OPPO_GATE_RE, text) {
                 continue;
             }
@@ -5064,11 +5058,6 @@ pub(crate) fn process_pending_opportunities(state: &AppState, limit: usize) -> u
 
             let link_keys = opp_url_keys(&link);
             if opp_match_ident_hit(&clean_name, &link_keys, &known_opps) {
-                continue;
-            }
-            if project_idents.iter().any(|p| {
-                project_opp_matches(&p.name, &p.url_keys, &clean_name, &link_keys)
-            }) {
                 continue;
             }
 
