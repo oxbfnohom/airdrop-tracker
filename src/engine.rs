@@ -45,6 +45,12 @@ static MOBILE_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static CASUAL_CHAT_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     compile_re(r"(?i)^(pantau aja|info bang|coba cek|gas bang|kudu konek|nungguin|iya bang|udah bang)\b")
 });
+static OPPO_GATE_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    compile_re(r"(?i)airdrop|testnet|quest|galxe|zealy|layer3|points?|faucet|farming|incentive|campaign|early ?access|whitelist|waitlist|free ?mint|mint|eligib|claim|register|reward|badge|nft|giveaway|raffle|snapshot|mainnet|tge|presale|interaction|task|submit|uid|beta|alpha|node|retro")
+});
+static SPONSOR_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    compile_re(r"(?i)sponsor(ed)?|promoted|advertis")
+});
 static RECAP_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     compile_re(r"(?is)daily\s+recap|rekap(\s+harian)?|ringkasan\s+(hari|harian)|recap\s*[-–:]|weekly\s+recap|roundup|mint\s+today\b.{0,400}\bfreemint\b.{0,400}\bfreemint\b")
 });
@@ -4475,6 +4481,401 @@ fn compute_opps_master(state: &AppState, sig: String) -> (Vec<OppCard>, HashMap<
         per_day: per_day.clone(),
     });
     (cards, per_day)
+}
+
+/* ---------------- Telegram -> Opportunities Ingestion (Heuristic, No LLM) ---------------- */
+
+fn normalize_task_url_key(raw: &str) -> String {
+    let s = raw.trim();
+    if s.is_empty() {
+        return String::new();
+    }
+    let Some((host, path, _)) = split_url_parts(s) else {
+        return s.to_ascii_lowercase().trim_end_matches('/').to_string();
+    };
+    let host = host
+        .strip_prefix("www.")
+        .unwrap_or(&host)
+        .to_ascii_lowercase();
+    let mut path = path.trim_end_matches('/').to_ascii_lowercase();
+    let segs: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    if segs.len() == 2 && segs[0] == "r" {
+        path.clear();
+    } else if segs.len() == 1 {
+        let first = segs[0];
+        let known = matches!(
+            first,
+            "waitlist" | "whitelist" | "quest" | "quests" | "campaign" | "campaigns"
+                | "reward" | "rewards" | "marketplace" | "crate" | "apply" | "check"
+                | "checker" | "early-access" | "task" | "tasks" | "mint" | "xp"
+        );
+        if first.len() >= 3
+            && first.len() <= 16
+            && !known
+            && (host.starts_with("join.")
+                || host.starts_with("app.")
+                || host.starts_with("testnet.")
+                || host.starts_with("waitlist."))
+        {
+            path.clear();
+        }
+    }
+    format!("{host}{path}")
+}
+
+fn same_project_name(a: &str, b: &str) -> bool {
+    let x = norm_alpha_key(a);
+    let y = norm_alpha_key(b);
+    if x.len() < 4 || y.len() < 4 {
+        x.len() >= 4 && x == y
+    } else {
+        x.contains(&y) || y.contains(&x)
+    }
+}
+
+fn derive_heuristic_opp_name(link: &str, text: &str) -> String {
+    let headline = extract_headline(text);
+    let url_name = name_from_url(link);
+    let topic = extract_topic_name(&headline, link).unwrap_or_default();
+    let raw = if !url_name.is_empty() && !is_generic_host_name(&url_name) {
+        url_name
+    } else {
+        topic
+    };
+    let mut name = clean_opportunity_name(&raw, &headline, link);
+    loop {
+        let lower = name.to_ascii_lowercase();
+        let mut next: Option<String> = None;
+        for p in [
+            "update ",
+            "new ",
+            "early ",
+            "instant ",
+            "instan ",
+            "last chance for ",
+            "now you can redeem ",
+        ] {
+            if lower.starts_with(p) {
+                next = Some(name[p.len()..].trim().to_string());
+                break;
+            }
+        }
+        match next {
+            Some(v) if !v.is_empty() => name = v,
+            _ => break,
+        }
+    }
+    if name.to_ascii_lowercase().ends_with(" x") {
+        let cut = name.len().saturating_sub(2);
+        if name.is_char_boundary(cut) {
+            name.truncate(cut);
+            name = name.trim_end().to_string();
+        }
+    }
+    name.chars().take(80).collect::<String>().trim().to_string()
+}
+
+fn valid_opp_name(name: &str) -> bool {
+    let n = name.trim();
+    if n.chars().count() < 3 {
+        return false;
+    }
+    let lower = n.to_ascii_lowercase();
+    if let Some(rest) = lower.strip_prefix("0x") {
+        if rest.len() >= 10 && rest.chars().all(|c| c.is_ascii_hexdigit()) {
+            return false;
+        }
+    }
+    let mut any_meaningful = false;
+    for word in n.split_whitespace() {
+        let clean: String = word
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .map(|c| c.to_ascii_lowercase())
+            .collect();
+        if clean.is_empty() || !clean.chars().any(|c| c.is_ascii_alphabetic()) {
+            continue;
+        }
+        if !is_generic_word(&clean) {
+            any_meaningful = true;
+            break;
+        }
+    }
+    any_meaningful
+}
+
+fn is_bad_opp_link(link: &str) -> bool {
+    if link.is_empty()
+        || !is_valid_http_url(link)
+        || is_tg_post_permalink(link)
+        || is_weak_project_url(link)
+        || re_is_match(&MOBILE_RE, link)
+    {
+        return true;
+    }
+    let lower = link.to_ascii_lowercase();
+    lower.contains("t.me/")
+        || lower.contains("telegram.me/")
+        || lower.contains("telegram.dog/")
+        || lower.contains("shopee.")
+        || lower.contains("youtu")
+        || lower.contains("discord.")
+}
+
+struct PendingTgRow {
+    id: i64,
+    chat: String,
+    text: String,
+    link: String,
+}
+
+pub(crate) fn process_pending_opportunities(state: &AppState, limit: usize) -> usize {
+    if std::env::var("DISABLE_TELEGRAM").ok().as_deref() == Some("1") {
+        return 0;
+    }
+    let _ = ensure_tg_cache(state);
+
+    let cutoff: String = state
+        .db
+        .with_read(|conn| {
+            conn.query_row(
+                "SELECT COALESCE(MAX(created_at), datetime('now', '-3 days')) FROM opportunities",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+        })
+        .unwrap_or_else(|_| "1970-01-01 00:00:00".to_string());
+
+    let _ = state.db.with_write(|conn| {
+        conn.execute(
+            "UPDATE tg_messages SET processed = 1
+             WHERE processed = 0
+               AND lower(chat) IN ('airdropfind','airdropasc','bangpateng_airdrop')
+               AND (date IS NULL OR datetime(date) < datetime(?1, '-1 hour'))",
+            params![cutoff],
+        )?;
+        Ok(())
+    });
+
+    let msgs: Vec<PendingTgRow> = state
+        .db
+        .with_read(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id, lower(chat), COALESCE(text,''), COALESCE(link,'')
+                 FROM tg_messages
+                 WHERE processed = 0
+                   AND lower(chat) IN ('airdropfind','airdropasc','bangpateng_airdrop')
+                   AND date IS NOT NULL
+                   AND datetime(date) >= datetime(?1, '-1 hour')
+                 ORDER BY datetime(date) ASC, id ASC
+                 LIMIT ?2",
+            )?;
+            let rs = stmt.query_map(params![cutoff, limit as i64], |r| {
+                Ok(PendingTgRow {
+                    id: r.get(0)?,
+                    chat: r.get(1)?,
+                    text: r.get(2)?,
+                    link: r.get(3)?,
+                })
+            })?;
+            Ok(rs.filter_map(|r| r.ok()).collect::<Vec<_>>())
+        })
+        .unwrap_or_default();
+
+    if msgs.is_empty() {
+        return 0;
+    }
+
+    let active_projects: Vec<(String, String)> = state
+        .db
+        .with_read(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT COALESCE(name,''), COALESCE(url,'') FROM projects WHERE status = 'active'",
+            )?;
+            let rs = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            Ok(rs.filter_map(|r| r.ok()).collect::<Vec<_>>())
+        })
+        .unwrap_or_default();
+    let active_names: Vec<String> = active_projects
+        .iter()
+        .filter(|(n, _)| !n.trim().is_empty())
+        .map(|(n, _)| n.clone())
+        .collect();
+    let hints: Vec<StrictHints> = active_projects
+        .iter()
+        .map(|(n, u)| build_strict_hints(n, u))
+        .collect();
+
+    let existing: Vec<(String, String, String)> = state
+        .db
+        .with_read(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT COALESCE(name,''), COALESCE(url,''), COALESCE(status,'new') FROM opportunities",
+            )?;
+            let rs = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?;
+            Ok(rs.filter_map(|r| r.ok()).collect::<Vec<_>>())
+        })
+        .unwrap_or_default();
+
+    let mut seen_links: HashSet<String> = HashSet::new();
+    let mut seen_urls: HashSet<String> = HashSet::new();
+    let mut new_names: HashSet<String> = HashSet::new();
+    let mut decided_names: Vec<String> = Vec::new();
+    for (name, url, status) in &existing {
+        seen_urls.insert(normalize_task_url_key(url));
+        let nk = norm_alpha_key(name);
+        if nk.len() >= 4 {
+            if status == "new" {
+                new_names.insert(nk);
+            } else {
+                decided_names.push(name.clone());
+            }
+        }
+    }
+
+    let mut added = 0usize;
+    let mut handled_ids: Vec<i64> = Vec::new();
+    {
+        let tg_guard = TG_INTEL_CACHE.read().unwrap_or_else(|e| e.into_inner());
+        for m in &msgs {
+            handled_ids.push(m.id);
+            let text = m.text.trim();
+            if text.is_empty()
+                || m.link.is_empty()
+                || is_recap_or_digest(text)
+                || is_closed_or_no_airdrop(text)
+                || re_is_match(&MOBILE_RE, text)
+            {
+                continue;
+            }
+            if seen_links.contains(&m.link) {
+                continue;
+            }
+            let lower_text = text.to_ascii_lowercase();
+            if hints.iter().any(|h| strict_matches(&lower_text, h)) {
+                continue;
+            }
+            if !re_is_match(&OPPO_GATE_RE, text) {
+                continue;
+            }
+            let head100: String = text.chars().take(100).collect();
+            if re_is_match(&SPONSOR_RE, &head100) {
+                continue;
+            }
+            let link = resolve_best_opportunity_url(&[], &[text]);
+            if is_bad_opp_link(&link) {
+                continue;
+            }
+            let clean_name = derive_heuristic_opp_name(&link, text);
+            if !valid_opp_name(&clean_name) {
+                continue;
+            }
+
+            let norm_url = normalize_task_url_key(&link);
+            if !norm_url.is_empty() && norm_url.contains('.') && seen_urls.contains(&norm_url) {
+                continue;
+            }
+            let nk = norm_alpha_key(&clean_name);
+            if nk.len() >= 4 {
+                if new_names.contains(&nk) {
+                    continue;
+                }
+                if active_names.iter().any(|p| same_project_name(p, &clean_name)) {
+                    continue;
+                }
+                if decided_names.iter().any(|p| same_project_name(p, &clean_name)) {
+                    continue;
+                }
+            }
+
+            let strong_id = !is_weak_project_url(&link)
+                || (!is_generic_host_name(&clean_name) && brand_norm_key(&clean_name).len() >= 4);
+            let tg_stats = if strong_id {
+                tg_guard
+                    .as_ref()
+                    .map(|c| scan_tg_3group_intel_cached(c, &clean_name, &link))
+                    .unwrap_or_default()
+            } else {
+                Tg3GroupStats::default()
+            };
+            let has_clear = is_valid_http_url(&link)
+                && !is_tg_post_permalink(&link)
+                && re_is_match(&AIRDROP_INFO_RE, text);
+            let has_instant = detect_instant_money(&format!("{clean_name}\n{text}"));
+            let q_type = classify_opportunity(&link, text, None);
+            let scored = compute_composite_tier(
+                "",
+                "",
+                "",
+                has_clear,
+                has_instant,
+                &tg_stats,
+                &q_type,
+                "B",
+            );
+
+            let title: String = text.chars().take(120).collect();
+            let body: String = text.chars().take(700).collect();
+            let source = format!("tg:{}", m.chat);
+            let reasons = "Sinyal otomatis dari 3 grup Telegram - skor tier menyesuaikan komentar & kejelasan airdrop.";
+            let insert_ok = state
+                .db
+                .with_write(|conn| {
+                    conn.execute(
+                        "INSERT INTO opportunities
+                           (source, title, name, url, body, tier, reasons, effort, link,
+                            funding, tokenomics, x_followers, quest_type, status)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, '', ?8, ?9, '', ?10, ?11, 'new')",
+                        params![
+                            source,
+                            title,
+                            clean_name,
+                            link,
+                            body,
+                            scored.tier,
+                            reasons,
+                            m.link,
+                            scored.funding,
+                            scored.x_followers,
+                            q_type,
+                        ],
+                    )?;
+                    Ok(())
+                })
+                .is_ok();
+            if insert_ok {
+                added += 1;
+                seen_links.insert(m.link.clone());
+                seen_urls.insert(norm_url);
+                if nk.len() >= 4 {
+                    new_names.insert(nk);
+                }
+            }
+        }
+    }
+
+    let _ = state.db.with_write(|conn| {
+        let tx = conn.unchecked_transaction()?;
+        {
+            let mut st = tx.prepare("UPDATE tg_messages SET processed = 1 WHERE id = ?1")?;
+            for id in &handled_ids {
+                let _ = st.execute(params![id]);
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    });
+
+    if added > 0 {
+        invalidate_caches();
+    }
+    added
 }
 
 fn handle_get_opportunities(state: &AppState, sess: &Option<AuthSession>, query: &str) -> ApiResponse {
