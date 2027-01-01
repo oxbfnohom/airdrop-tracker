@@ -1011,7 +1011,7 @@ fn load_active_project_summaries(state: &AppState, ws_id: i64) -> Result<Vec<Pro
             let mut done_count = 0usize;
             let mut task_lines = Vec::with_capacity(tasks.len());
             for t in &tasks {
-                // Only daily login/check-in tasks reset after midnight (00:00 WIB); all other tasks stay done.
+                // Only daily login/check-in and generic "Daily task" entries reset after midnight (00:00 WIB); all other tasks stay done.
                 let done = if crate::engine::task_resets_daily(&t.freq, &t.title) {
                     conn.query_row(
                         "SELECT 1 FROM task_logs WHERE task_id = ?1 AND day = ?2 LIMIT 1",

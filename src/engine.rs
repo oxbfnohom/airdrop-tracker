@@ -159,14 +159,16 @@ fn today_wib_date() -> NaiveDate {
     wib_now().date_naive()
 }
 
-/// Only daily login/check-in tasks reset every day (00:00 WIB).
-/// Every other task stays done once it has been checked, regardless of its freq label.
+/// Daily check-in/login tasks and generic "Daily task" entries reset every day (00:00 WIB).
+/// Other tasks (whitelist, forms, one-off missions) stay done once they have been checked.
 pub(crate) fn task_resets_daily(freq: &str, title: &str) -> bool {
     if freq != "daily" {
         return false;
     }
-    let t = title.to_lowercase();
-    t.contains("login")
+    let t = title.trim().to_lowercase();
+    t == "daily task"
+        || t == "daily tasks"
+        || t.contains("login")
         || t.contains("log in")
         || t.contains("check-in")
         || t.contains("check in")
@@ -2853,7 +2855,7 @@ fn build_project_views(state: &AppState, ws_id: i64, status: &str) -> Vec<Projec
                             }
                         }
                     }
-                    // Only daily login/check-in tasks reset after midnight (00:00 WIB); all other tasks stay done.
+                    // Only daily login/check-in and generic "Daily task" entries reset after midnight (00:00 WIB); all other tasks stay done.
                     let resets_daily = task_resets_daily(&freq, &title);
                     let done_today = if resets_daily {
                         today_logged
