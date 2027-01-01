@@ -159,6 +159,23 @@ fn today_wib_date() -> NaiveDate {
     wib_now().date_naive()
 }
 
+/// Only daily login/check-in tasks reset every day (00:00 WIB).
+/// Every other task stays done once it has been checked, regardless of its freq label.
+pub(crate) fn task_resets_daily(freq: &str, title: &str) -> bool {
+    if freq != "daily" {
+        return false;
+    }
+    let t = title.to_lowercase();
+    t.contains("login")
+        || t.contains("log in")
+        || t.contains("check-in")
+        || t.contains("check in")
+        || t.contains("checkin")
+        || t.contains("sign in")
+        || t.contains("signin")
+        || t.contains("absen")
+}
+
 fn parse_utc_datetime(raw: &str) -> Option<DateTime<Utc>> {
     let s = raw.trim();
     if s.is_empty() {
@@ -2836,13 +2853,14 @@ fn build_project_views(state: &AppState, ws_id: i64, status: &str) -> Vec<Projec
                             }
                         }
                     }
-                    // Only `daily` tasks reset after midnight (00:00 WIB); other tasks stay done.
-                    let done_today = if freq != "daily" {
-                        !t_days.is_empty()
-                    } else {
+                    // Only daily login/check-in tasks reset after midnight (00:00 WIB); all other tasks stay done.
+                    let resets_daily = task_resets_daily(&freq, &title);
+                    let done_today = if resets_daily {
                         today_logged
+                    } else {
+                        !t_days.is_empty()
                     };
-                    let t_streak = if freq == "daily" {
+                    let t_streak = if resets_daily {
                         calc_streak(&t_days)
                     } else {
                         0
@@ -4768,18 +4786,25 @@ fn maybe_spawn_project_notify(state: &AppState, ws_id: i64, pid: i64) {
             };
             let mut stmt = conn.prepare(
                 "SELECT t.title,
-                        CASE
-                          WHEN COALESCE(t.freq, 'daily') != 'daily'
-                            THEN EXISTS(SELECT 1 FROM task_logs l WHERE l.task_id = t.id)
-                          ELSE EXISTS(SELECT 1 FROM task_logs l WHERE l.task_id = t.id AND l.day = ?2)
-                        END AS is_done
+                        COALESCE(t.freq, 'daily'),
+                        EXISTS(SELECT 1 FROM task_logs l WHERE l.task_id = t.id),
+                        EXISTS(SELECT 1 FROM task_logs l WHERE l.task_id = t.id AND l.day = ?2)
                  FROM tasks t
                  WHERE t.project_id = ?1
                  ORDER BY t.id ASC",
             )?;
             let tasks: Vec<(String, bool)> = stmt
                 .query_map(params![pid, today], |r| {
-                    Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? > 0))
+                    let title: String = r.get(0)?;
+                    let freq: String = r.get(1)?;
+                    let ever_done: i64 = r.get(2)?;
+                    let done_today: i64 = r.get(3)?;
+                    let is_done = if task_resets_daily(&freq, &title) {
+                        done_today > 0
+                    } else {
+                        ever_done > 0
+                    };
+                    Ok((title, is_done))
                 })?
                 .filter_map(|r| r.ok())
                 .collect();
@@ -6232,14 +6257,22 @@ pub async fn dispatch_api(
                 if owned == 0 {
                     return Ok(None);
                 }
-                let mut stmt = conn.prepare("SELECT id, COALESCE(freq,'daily') FROM tasks WHERE project_id = ?1")?;
-                let tasks: Vec<(i64, String)> = stmt
-                    .query_map(params![pid], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+                let mut stmt = conn.prepare(
+                    "SELECT id, COALESCE(freq,'daily'), COALESCE(title,'') FROM tasks WHERE project_id = ?1",
+                )?;
+                let tasks: Vec<(i64, String, String)> = stmt
+                    .query_map(params![pid], |r| {
+                        Ok((
+                            r.get::<_, i64>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, String>(2)?,
+                        ))
+                    })?
                     .filter_map(|r| r.ok())
                     .collect();
                 let total = tasks.len();
                 let mut affected = 0usize;
-                for (tid, freq) in tasks {
+                for (tid, freq, title) in tasks {
                     let include = match scope {
                         "once" => freq == "once",
                         "recurring" => freq != "once",
@@ -6249,12 +6282,22 @@ pub async fn dispatch_api(
                         continue;
                     }
                     affected += 1;
+                    let resets_daily = task_resets_daily(&freq, &title);
                     if done {
-                        let _ = conn.execute(
-                            "INSERT OR IGNORE INTO task_logs (task_id, day, auto) VALUES (?1, ?2, 0)",
-                            params![tid, today],
-                        );
-                    } else if freq != "daily" {
+                        if resets_daily {
+                            let _ = conn.execute(
+                                "INSERT OR IGNORE INTO task_logs (task_id, day, auto) VALUES (?1, ?2, 0)",
+                                params![tid, today],
+                            );
+                        } else {
+                            let _ = conn.execute(
+                                "INSERT INTO task_logs (task_id, day, auto)
+                                 SELECT ?1, ?2, 0
+                                 WHERE NOT EXISTS (SELECT 1 FROM task_logs WHERE task_id = ?1)",
+                                params![tid, today],
+                            );
+                        }
+                    } else if !resets_daily {
                         let _ = conn.execute("DELETE FROM task_logs WHERE task_id = ?1", params![tid]);
                     } else {
                         let _ = conn.execute(
@@ -6290,19 +6333,25 @@ pub async fn dispatch_api(
             };
             let today = today_wib();
             let toggled = state.db.with_write(|conn| {
-                let row: Option<(i64, String)> = conn
+                let row: Option<(i64, String, String)> = conn
                     .query_row(
-                        "SELECT t.id, COALESCE(t.freq,'daily')
+                        "SELECT t.id, COALESCE(t.freq,'daily'), COALESCE(t.title,'')
                          FROM tasks t JOIN projects p ON p.id = t.project_id
                          WHERE t.id = ?1 AND p.workspace_id = ?2",
                         params![tid, auth.ws_id],
-                        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+                        |r| {
+                            Ok((
+                                r.get::<_, i64>(0)?,
+                                r.get::<_, String>(1)?,
+                                r.get::<_, String>(2)?,
+                            ))
+                        },
                     )
                     .optional()?;
-                let Some((_, freq)) = row else {
+                let Some((_, freq, title)) = row else {
                     return Ok(None);
                 };
-                if freq != "daily" {
+                if !task_resets_daily(&freq, &title) {
                     let ever: i64 = conn.query_row(
                         "SELECT COUNT(*) FROM task_logs WHERE task_id = ?1",
                         params![tid],

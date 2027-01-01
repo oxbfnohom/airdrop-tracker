@@ -71,7 +71,7 @@ pub fn start_cron(state: Arc<AppState>) {
 
     // Daily reminder at 20:00 WIB (4 hours before midnight reset):
     // notifies admin chat and central-bot workspaces that still have pending `daily` tasks.
-    // At 00:00 WIB, `daily` tasks auto-reset via `today_wib()` (non-daily never reset).
+    // At 00:00 WIB, only daily login/check-in tasks reset; all other checked tasks stay done.
     let daily_state = Arc::clone(&state);
     tokio::spawn(async move {
         loop {
