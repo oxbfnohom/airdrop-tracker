@@ -661,6 +661,29 @@ fn canonical_campaign_key(raw: &str) -> String {
     let s1 = lower.get(1).map(String::as_str).unwrap_or("");
     let s2 = lower.get(2).map(String::as_str).unwrap_or("");
 
+    // Form builders / landing-page hosts: the full path identifies the campaign.
+    if matches!(
+        reg.as_str(),
+        "tally.so"
+            | "typeform.com"
+            | "lovable.app"
+            | "jotform.com"
+            | "framer.website"
+            | "webflow.io"
+            | "wixsite.com"
+            | "substack.com"
+    ) {
+        let p = path.trim_end_matches('/').to_ascii_lowercase();
+        if !p.is_empty() && p != "/" {
+            return format!("form:{host}{p}");
+        }
+        return if host != reg {
+            format!("host:{host}")
+        } else {
+            String::new()
+        };
+    }
+
     if matches!(host.as_str(), "t.me" | "telegram.me" | "telegram.dog") {
         return if is_tg_bot_url(raw) {
             format!("tgbot:{s0}")
@@ -4230,6 +4253,90 @@ fn compute_opps_master(state: &AppState, sig: String) -> (Vec<OppCard>, HashMap<
         groups.entry(gkey).or_default().push(idx);
     }
 
+    // Merge groups that clearly refer to the same project (same URL/domain keys or
+    // similar brand/name), so cross-group reposts become one Peluang card.
+    let item_url_keys: Vec<Vec<String>> = enriched
+        .iter()
+        .map(|it| opp_url_keys(&it.resolved_url))
+        .collect();
+    let item_bucket_keys: Vec<Vec<String>> = enriched
+        .iter()
+        .enumerate()
+        .map(|(i, it)| {
+            let nm = if !it.clean_name.is_empty() {
+                it.clean_name.as_str()
+            } else {
+                it.title.as_str()
+            };
+            opp_bucket_keys(nm, &item_url_keys[i])
+        })
+        .collect();
+    let mut merged_groups: Vec<Vec<usize>> = Vec::with_capacity(group_order.len());
+    let mut bucket_to_groups: HashMap<String, Vec<usize>> = HashMap::new();
+    for gkey in &group_order {
+        let Some(idxs) = groups.remove(gkey) else {
+            continue;
+        };
+        let mut candidates: Vec<usize> = Vec::new();
+        let mut seen_c: HashSet<usize> = HashSet::new();
+        for &i in &idxs {
+            for k in &item_bucket_keys[i] {
+                if let Some(v) = bucket_to_groups.get(k) {
+                    for &gi in v {
+                        if seen_c.insert(gi) {
+                            candidates.push(gi);
+                        }
+                    }
+                }
+            }
+        }
+        candidates.sort_unstable();
+        let mut target: Option<usize> = None;
+        for gi in candidates {
+            let group = &merged_groups[gi];
+            let matched = idxs.iter().any(|&i| {
+                let ni = if !enriched[i].clean_name.is_empty() {
+                    enriched[i].clean_name.as_str()
+                } else {
+                    enriched[i].title.as_str()
+                };
+                group.iter().any(|&j| {
+                    let nj = if !enriched[j].clean_name.is_empty() {
+                        enriched[j].clean_name.as_str()
+                    } else {
+                        enriched[j].title.as_str()
+                    };
+                    opp_names_similar(ni, nj)
+                        || item_url_keys[i]
+                            .iter()
+                            .any(|k| item_url_keys[j].contains(k))
+                })
+            });
+            if matched {
+                target = Some(gi);
+                break;
+            }
+        }
+        let gi = match target {
+            Some(t) => {
+                merged_groups[t].extend(idxs.iter().copied());
+                t
+            }
+            None => {
+                merged_groups.push(idxs.clone());
+                merged_groups.len() - 1
+            }
+        };
+        for &i in &idxs {
+            for k in &item_bucket_keys[i] {
+                let entry = bucket_to_groups.entry(k.clone()).or_default();
+                if !entry.contains(&gi) {
+                    entry.push(gi);
+                }
+            }
+        }
+    }
+
     let tier_rank = |t: &str| match t {
         "S" => 0,
         "A" => 1,
@@ -4239,12 +4346,9 @@ fn compute_opps_master(state: &AppState, sig: String) -> (Vec<OppCard>, HashMap<
     };
 
     let tg_guard = TG_INTEL_CACHE.read().unwrap_or_else(|e| e.into_inner());
-    let mut cards: Vec<OppCard> = Vec::with_capacity(group_order.len());
+    let mut cards: Vec<OppCard> = Vec::with_capacity(merged_groups.len());
 
-    for gkey in group_order {
-        let Some(mut idxs) = groups.remove(&gkey) else {
-            continue;
-        };
+    for mut idxs in merged_groups {
         idxs.sort_by(|&a, &b| {
             let ia = &enriched[a];
             let ib = &enriched[b];
@@ -4485,52 +4589,230 @@ fn compute_opps_master(state: &AppState, sig: String) -> (Vec<OppCard>, HashMap<
 
 /* ---------------- Telegram -> Opportunities Ingestion (Heuristic, No LLM) ---------------- */
 
-fn normalize_task_url_key(raw: &str) -> String {
+fn opp_host_is_shared(host: &str, reg: &str) -> bool {
+    if is_shared_host_root(host, reg) {
+        return true;
+    }
+    matches!(
+        reg,
+        "typeform.com"
+            | "tally.so"
+            | "lovable.app"
+            | "jotform.com"
+            | "framer.website"
+            | "webflow.io"
+            | "wixsite.com"
+            | "substack.com"
+    )
+}
+
+fn opp_url_keys(raw: &str) -> Vec<String> {
+    let mut out = Vec::new();
     let s = raw.trim();
-    if s.is_empty() {
-        return String::new();
+    if s.is_empty() || !is_valid_http_url(s) {
+        return out;
     }
     let Some((host, path, _)) = split_url_parts(s) else {
-        return s.to_ascii_lowercase().trim_end_matches('/').to_string();
+        return out;
     };
-    let host = host
-        .strip_prefix("www.")
-        .unwrap_or(&host)
-        .to_ascii_lowercase();
-    let mut path = path.trim_end_matches('/').to_ascii_lowercase();
-    let segs: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
-    if segs.len() == 2 && segs[0] == "r" {
-        path.clear();
-    } else if segs.len() == 1 {
-        let first = segs[0];
-        let known = matches!(
-            first,
-            "waitlist" | "whitelist" | "quest" | "quests" | "campaign" | "campaigns"
-                | "reward" | "rewards" | "marketplace" | "crate" | "apply" | "check"
-                | "checker" | "early-access" | "task" | "tasks" | "mint" | "xp"
-        );
-        if first.len() >= 3
-            && first.len() <= 16
-            && !known
-            && (host.starts_with("join.")
-                || host.starts_with("app.")
-                || host.starts_with("testnet.")
-                || host.starts_with("waitlist."))
-        {
-            path.clear();
-        }
+    let h = host.strip_prefix("www.").unwrap_or(&host).to_ascii_lowercase();
+    let p = path.trim_end_matches('/').to_ascii_lowercase();
+    let full = format!("{h}{p}");
+    if full.contains('.') {
+        out.push(format!("u:{full}"));
     }
-    format!("{host}{path}")
+    let ck = canonical_campaign_key(s);
+    // Generic "domain:..." keys collide on shared form/landing-page hosts; the d: key below handles real project domains.
+    if !ck.is_empty() && !ck.starts_with("domain:") {
+        out.push(format!("c:{ck}"));
+    }
+    let reg = registrable_domain(&h);
+    if !reg.is_empty() && !opp_host_is_shared(&h, &reg) && !is_paas_suffix(&reg) {
+        out.push(format!("d:{reg}"));
+    }
+    out
+}
+
+fn opp_brand_compact(name: &str) -> String {
+    norm_alpha_key(&brand_norm_key(name))
+}
+
+fn opp_names_similar(a: &str, b: &str) -> bool {
+    let x = norm_alpha_key(a);
+    let y = norm_alpha_key(b);
+    if x.is_empty() || y.is_empty() {
+        return false;
+    }
+    if x == y {
+        return x.len() >= 3;
+    }
+    let bx = opp_brand_compact(a);
+    let by = opp_brand_compact(b);
+    if bx.len() >= 4 && bx == by {
+        return true;
+    }
+    let (shorter, longer) = if x.len() <= y.len() { (x, y) } else { (y, x) };
+    if shorter.len() >= 8 && (longer.starts_with(&shorter) || longer.ends_with(&shorter)) {
+        return true;
+    }
+    false
 }
 
 fn same_project_name(a: &str, b: &str) -> bool {
     let x = norm_alpha_key(a);
     let y = norm_alpha_key(b);
-    if x.len() < 4 || y.len() < 4 {
-        x.len() >= 4 && x == y
-    } else {
-        x.contains(&y) || y.contains(&x)
+    x.len() >= 4 && y.len() >= 4 && (x.contains(&y) || y.contains(&x))
+}
+
+fn project_opp_matches(
+    proj_name: &str,
+    proj_keys: &[String],
+    opp_name: &str,
+    opp_keys: &[String],
+) -> bool {
+    opp_names_similar(proj_name, opp_name)
+        || same_project_name(proj_name, opp_name)
+        || proj_keys.iter().any(|k| opp_keys.contains(k))
+}
+
+struct OppMatchIdent {
+    name: String,
+    url_keys: Vec<String>,
+}
+
+fn build_opp_match_ident(name: &str, url: &str) -> OppMatchIdent {
+    OppMatchIdent {
+        name: name.to_string(),
+        url_keys: opp_url_keys(url),
     }
+}
+
+fn opp_match_ident_hit(name: &str, url_keys: &[String], list: &[OppMatchIdent]) -> bool {
+    list.iter().any(|it| {
+        opp_names_similar(name, &it.name)
+            || url_keys.iter().any(|k| it.url_keys.contains(k))
+    })
+}
+
+fn opp_bucket_keys(name: &str, url_keys: &[String]) -> Vec<String> {
+    let mut keys: Vec<String> = url_keys.iter().map(|k| format!("url|{k}")).collect();
+    let a = norm_alpha_key(name);
+    if a.len() >= 3 {
+        keys.push(format!("alpha|{a}"));
+        if a.len() >= 8 {
+            keys.push(format!("p8|{}", &a[..8]));
+            keys.push(format!("s8|{}", &a[a.len() - 8..]));
+        }
+    }
+    let b = opp_brand_compact(name);
+    if b.len() >= 4 {
+        keys.push(format!("brand|{b}"));
+    }
+    let brand = brand_norm_key(name);
+    let first = brand.split(' ').next().unwrap_or("");
+    if first.len() >= 5 {
+        keys.push(format!("bfirst|{first}"));
+    }
+    keys
+}
+
+fn hide_matching_opportunities_for_project(
+    conn: &Connection,
+    ws_id: i64,
+    is_admin: bool,
+    project_id: i64,
+    project_name: &str,
+    project_url: &str,
+) -> rusqlite::Result<usize> {
+    let pkeys = opp_url_keys(project_url);
+    let rows: Vec<(i64, String, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT id, COALESCE(name,''), COALESCE(url,'') FROM opportunities",
+        )?;
+        let rs = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        rs.filter_map(|r| r.ok()).collect()
+    };
+    let mut hidden = 0usize;
+    for (oid, oname, ourl) in rows {
+        let okeys = opp_url_keys(&ourl);
+        let same = project_opp_matches(project_name, &pkeys, &oname, &okeys);
+        if !same {
+            continue;
+        }
+        conn.execute(
+            "INSERT OR REPLACE INTO workspace_opps (workspace_id, opp_id, status, project_id)
+             VALUES (?1, ?2, 'adopted', ?3)",
+            params![ws_id, oid, project_id],
+        )?;
+        if is_admin {
+            conn.execute(
+                "UPDATE opportunities SET status = 'adopted', project_id = ?1 WHERE id = ?2",
+                params![project_id, oid],
+            )?;
+        }
+        hidden += 1;
+    }
+    Ok(hidden)
+}
+
+fn dismiss_matching_opportunities(
+    conn: &Connection,
+    ws_id: i64,
+    is_admin: bool,
+    opp_id: i64,
+    name: &str,
+    url: &str,
+) -> rusqlite::Result<usize> {
+    let keys = opp_url_keys(url);
+    let rows: Vec<(i64, String, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT id, COALESCE(name,''), COALESCE(url,'') FROM opportunities",
+        )?;
+        let rs = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        rs.filter_map(|r| r.ok()).collect()
+    };
+    let mut n = 0usize;
+    for (oid, oname, ourl) in rows {
+        let okeys = opp_url_keys(&ourl);
+        let same = oid == opp_id
+            || opp_names_similar(&oname, name)
+            || keys.iter().any(|k| okeys.contains(k));
+        if !same {
+            continue;
+        }
+        conn.execute(
+            "INSERT OR REPLACE INTO workspace_opps (workspace_id, opp_id, status, project_id)
+             VALUES (?1, ?2, 'dismissed', NULL)",
+            params![ws_id, oid],
+        )?;
+        if is_admin {
+            if oid == opp_id {
+                conn.execute(
+                    "UPDATE opportunities SET status = 'dismissed' WHERE id = ?1",
+                    params![oid],
+                )?;
+            } else {
+                conn.execute(
+                    "UPDATE opportunities SET status = 'dismissed' WHERE id = ?1 AND status = 'new'",
+                    params![oid],
+                )?;
+            }
+        }
+        n += 1;
+    }
+    Ok(n)
 }
 
 fn derive_heuristic_opp_name(link: &str, text: &str) -> String {
@@ -4696,14 +4978,26 @@ pub(crate) fn process_pending_opportunities(state: &AppState, limit: usize) -> u
             Ok(rs.filter_map(|r| r.ok()).collect::<Vec<_>>())
         })
         .unwrap_or_default();
-    let active_names: Vec<String> = active_projects
-        .iter()
-        .filter(|(n, _)| !n.trim().is_empty())
-        .map(|(n, _)| n.clone())
-        .collect();
     let hints: Vec<StrictHints> = active_projects
         .iter()
         .map(|(n, u)| build_strict_hints(n, u))
+        .collect();
+
+    // Any project (active, archived, done) should never come back as a "new" Peluang entry.
+    let all_projects: Vec<(String, String)> = state
+        .db
+        .with_read(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT COALESCE(name,''), COALESCE(url,'') FROM projects",
+            )?;
+            let rs = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            Ok(rs.filter_map(|r| r.ok()).collect::<Vec<_>>())
+        })
+        .unwrap_or_default();
+    let project_idents: Vec<OppMatchIdent> = all_projects
+        .iter()
+        .filter(|(n, u)| !n.trim().is_empty() || !u.trim().is_empty())
+        .map(|(n, u)| build_opp_match_ident(n, u))
         .collect();
 
     let existing: Vec<(String, String, String)> = state
@@ -4724,20 +5018,11 @@ pub(crate) fn process_pending_opportunities(state: &AppState, limit: usize) -> u
         .unwrap_or_default();
 
     let mut seen_links: HashSet<String> = HashSet::new();
-    let mut seen_urls: HashSet<String> = HashSet::new();
-    let mut new_names: HashSet<String> = HashSet::new();
-    let mut decided_names: Vec<String> = Vec::new();
-    for (name, url, status) in &existing {
-        seen_urls.insert(normalize_task_url_key(url));
-        let nk = norm_alpha_key(name);
-        if nk.len() >= 4 {
-            if status == "new" {
-                new_names.insert(nk);
-            } else {
-                decided_names.push(name.clone());
-            }
-        }
-    }
+    let mut known_opps: Vec<OppMatchIdent> = existing
+        .iter()
+        .filter(|(n, u, _)| !n.trim().is_empty() || !u.trim().is_empty())
+        .map(|(n, u, _)| build_opp_match_ident(n, u))
+        .collect();
 
     let mut added = 0usize;
     let mut handled_ids: Vec<i64> = Vec::new();
@@ -4777,21 +5062,14 @@ pub(crate) fn process_pending_opportunities(state: &AppState, limit: usize) -> u
                 continue;
             }
 
-            let norm_url = normalize_task_url_key(&link);
-            if !norm_url.is_empty() && norm_url.contains('.') && seen_urls.contains(&norm_url) {
+            let link_keys = opp_url_keys(&link);
+            if opp_match_ident_hit(&clean_name, &link_keys, &known_opps) {
                 continue;
             }
-            let nk = norm_alpha_key(&clean_name);
-            if nk.len() >= 4 {
-                if new_names.contains(&nk) {
-                    continue;
-                }
-                if active_names.iter().any(|p| same_project_name(p, &clean_name)) {
-                    continue;
-                }
-                if decided_names.iter().any(|p| same_project_name(p, &clean_name)) {
-                    continue;
-                }
+            if project_idents.iter().any(|p| {
+                project_opp_matches(&p.name, &p.url_keys, &clean_name, &link_keys)
+            }) {
+                continue;
             }
 
             let strong_id = !is_weak_project_url(&link)
@@ -4852,10 +5130,10 @@ pub(crate) fn process_pending_opportunities(state: &AppState, limit: usize) -> u
             if insert_ok {
                 added += 1;
                 seen_links.insert(m.link.clone());
-                seen_urls.insert(norm_url);
-                if nk.len() >= 4 {
-                    new_names.insert(nk);
-                }
+                known_opps.push(OppMatchIdent {
+                    name: clean_name.clone(),
+                    url_keys: link_keys,
+                });
             }
         }
     }
@@ -4903,6 +5181,7 @@ fn handle_get_opportunities(state: &AppState, sess: &Option<AuthSession>, query:
     let mut dismissed: HashSet<i64> = HashSet::new();
     let mut proj_names: HashMap<i64, String> = HashMap::new();
     let mut ws_adopted_by_opp: HashMap<i64, i64> = HashMap::new();
+    let mut ws_project_idents: Vec<OppMatchIdent> = Vec::new();
 
     if let Some(auth) = sess {
         let _ = state.db.with_read(|conn| {
@@ -4929,12 +5208,19 @@ fn handle_get_opportunities(state: &AppState, sess: &Option<AuthSession>, query:
                 }
             }
             if let Ok(mut st) = conn.prepare(
-                "SELECT id, name FROM projects WHERE workspace_id = ?1",
+                "SELECT id, name, COALESCE(url,'') FROM projects WHERE workspace_id = ?1",
             ) {
                 if let Ok(rs) = st.query_map(params![auth.ws_id], |r| {
-                    Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
                 }) {
-                    for (id, n) in rs.flatten() {
+                    for (id, n, u) in rs.flatten() {
+                        if !n.trim().is_empty() || !u.trim().is_empty() {
+                            ws_project_idents.push(build_opp_match_ident(&n, &u));
+                        }
                         proj_names.insert(id, n);
                     }
                 }
@@ -4967,6 +5253,14 @@ fn handle_get_opportunities(state: &AppState, sess: &Option<AuthSession>, query:
                         continue;
                     }
                 }
+            }
+        }
+        if !all && sess.is_some() && !ws_project_idents.is_empty() {
+            let c_keys = opp_url_keys(&c.url);
+            if ws_project_idents.iter().any(|p| {
+                project_opp_matches(&p.name, &p.url_keys, &c.name, &c_keys)
+            }) {
+                continue;
             }
         }
         // Strictly resolve adopted_name from THIS workspace's own projects only
@@ -5019,38 +5313,42 @@ fn handle_act_opportunity(
         return ApiResponse::json(404, json!({ "error": "Peluang tidak ditemukan" }));
     };
 
+    let resolved_url = resolve_best_opportunity_url(&[&raw_url], &[&title, &body]);
+    let safe_url = if is_valid_http_url(&resolved_url) {
+        resolved_url
+    } else if is_valid_http_url(&raw_url) {
+        raw_url.clone()
+    } else {
+        String::new()
+    };
+    let base_clean_name = clean_opportunity_name(
+        &name,
+        &title,
+        if !safe_url.is_empty() { &safe_url } else { &raw_url },
+    );
+
     if action == "dismiss" {
+        let is_admin = auth.ws_id == state.cfg.admin_workspace_id;
         let res = state.db.with_write(|conn| {
-            conn.execute(
-                "INSERT OR REPLACE INTO workspace_opps (workspace_id, opp_id, status, project_id)
-                 VALUES (?1, ?2, 'dismissed', NULL)",
-                params![auth.ws_id, opp_id],
+            dismiss_matching_opportunities(
+                conn,
+                auth.ws_id,
+                is_admin,
+                opp_id,
+                &base_clean_name,
+                &safe_url,
             )?;
-            if auth.ws_id == state.cfg.admin_workspace_id {
-                let _ = conn.execute(
-                    "UPDATE opportunities SET status = 'dismissed' WHERE id = ?1",
-                    params![opp_id],
-                );
-            }
             Ok(())
         });
         if res.is_err() {
             return ApiResponse::json(500, json!({ "error": "Gagal memproses" }));
         }
-        if auth.ws_id == state.cfg.admin_workspace_id {
+        if is_admin {
             invalidate_opps_cache();
         }
         return ApiResponse::json(200, json!({ "ok": true }));
     }
 
-    let resolved_url = resolve_best_opportunity_url(&[&raw_url], &[&title, &body]);
-    let safe_url = if is_valid_http_url(&resolved_url) {
-        resolved_url
-    } else if is_valid_http_url(&raw_url) {
-        raw_url
-    } else {
-        String::new()
-    };
     let clean_name = custom_name
         .map(|s| sanitize_text(s, MAX_NAME_LEN))
         .filter(|s| !s.is_empty())
@@ -5101,6 +5399,14 @@ fn handle_act_opportunity(
                  VALUES (?1, ?2, 'adopted', ?3)",
                 params![auth.ws_id, opp_id, pid],
             )?;
+            hide_matching_opportunities_for_project(
+                &tx,
+                auth.ws_id,
+                auth.ws_id == state.cfg.admin_workspace_id,
+                pid,
+                &clean_name,
+                &safe_url,
+            )?;
             tx.commit()?;
             return Ok((pid, true));
         }
@@ -5127,6 +5433,14 @@ fn handle_act_opportunity(
                 params![pid, opp_id],
             );
         }
+        hide_matching_opportunities_for_project(
+            &tx,
+            auth.ws_id,
+            auth.ws_id == state.cfg.admin_workspace_id,
+            pid,
+            &clean_name,
+            &safe_url,
+        )?;
         tx.commit()?;
         Ok((pid, false))
     });
@@ -6168,6 +6482,24 @@ pub async fn dispatch_api(
                     json!({ "error": "Gagal menyimpan garapan" }),
                 ));
             };
+
+            let is_admin = auth.ws_id == state.cfg.admin_workspace_id;
+            let hidden = state
+                .db
+                .with_write(|conn| {
+                    hide_matching_opportunities_for_project(
+                        conn,
+                        auth.ws_id,
+                        is_admin,
+                        pid,
+                        &final_name,
+                        &safe_url,
+                    )
+                })
+                .unwrap_or(0);
+            if is_admin && hidden > 0 {
+                invalidate_opps_cache();
+            }
 
             let sync_res = if parent_id.is_none() {
                 sync_project_from_archive(state, auth.ws_id, pid)

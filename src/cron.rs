@@ -49,19 +49,18 @@ pub fn start_cron(state: Arc<AppState>) {
                 && crate::tg_scraper::session_exists(&tg_state.cfg)
             {
                 match crate::tg_scraper::sync_once(&tg_state.cfg, &tg_state.db, 40, false).await {
-                    Ok(msg) => {
-                        println!("{msg}");
-                        let opp_state = Arc::clone(&tg_state);
-                        let added = tokio::task::spawn_blocking(move || {
-                            crate::engine::process_pending_opportunities(&opp_state, 250)
-                        })
-                        .await
-                        .unwrap_or(0);
-                        if added > 0 {
-                            println!("[tg-opps-rs] added={added}");
-                        }
-                    }
+                    Ok(msg) => println!("{msg}"),
                     Err(err) => eprintln!("[tg-sync-rs] error: {err}"),
+                }
+                // Always drain pending Telegram rows into Peluang, even if this sync failed.
+                let opp_state = Arc::clone(&tg_state);
+                let added = tokio::task::spawn_blocking(move || {
+                    crate::engine::process_pending_opportunities(&opp_state, 250)
+                })
+                .await
+                .unwrap_or(0);
+                if added > 0 {
+                    println!("[tg-opps-rs] added={added}");
                 }
             }
             tokio::time::sleep(StdDuration::from_secs(300)).await;
