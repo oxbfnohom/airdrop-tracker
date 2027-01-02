@@ -7634,15 +7634,32 @@ pub async fn dispatch_api(
                 ));
             };
             let kind = query_param(query, "kind").unwrap_or_else(|| "plain".to_string());
-            let admin_ws = state.cfg.admin_workspace_id;
+            // Resolve the workspace bound to this chat so a test alert never shows another
+            // workspace's data in the admin chat.
+            let target_ws = state
+                .db
+                .with_read(|conn| {
+                    Ok(conn
+                        .query_row(
+                            "SELECT id FROM workspaces
+                             WHERE bot_chat_id = ?1 AND bot_token_enc = 'central'
+                             ORDER BY id ASC LIMIT 1",
+                            params![chat_id],
+                            |r| r.get::<_, i64>(0),
+                        )
+                        .optional()?)
+                })
+                .ok()
+                .flatten()
+                .unwrap_or(state.cfg.admin_workspace_id);
             let (msg, checkin_empty) = match kind.as_str() {
                 "digest" => (
-                    Some(build_daily_digest_text(state, admin_ws)),
+                    Some(build_daily_digest_text(state, target_ws)),
                     false,
                 ),
-                "checkin" => (build_checkin_reminder_text(state, admin_ws), true),
+                "checkin" => (build_checkin_reminder_text(state, target_ws), true),
                 "garapan" => (
-                    Some(build_progress_card_text(state, admin_ws).unwrap_or_else(|| {
+                    Some(build_progress_card_text(state, target_ws).unwrap_or_else(|| {
                         "Belum ada garapan aktif.".to_string()
                     })),
                     false,
